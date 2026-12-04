@@ -5,7 +5,7 @@
 This API is designed for the **Backend API Technology Platform**.
 It is built using a **Multi-Tenant Architecture**, where each company operates in a completely isolated environment with its own data and users.
 
-Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**.
+Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**, on **Node.js 26** (LTS) or later.
 
 > This document only covers the modules currently implemented and present in the Postman collection: **Identity**, **Forget Password**, **Super-Admin Dashboard**, **Admin Dashboard**, and **Notifications**.
 
@@ -113,6 +113,7 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 
 - `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered. A code is sent only to existing accounts, at most once every 2 minutes and 5 times per hour.
 - The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires.
+- Wrong attempts are counted in Redis. While Redis is unavailable, `verify-reset-code` answers `500` and checks no code, so the attempt limit is never skipped.
 - These endpoints are limited to 5 requests per minute per IP.
 
 ## Verify Reset Code Request Example
@@ -345,6 +346,43 @@ Custom metrics, with fixed labels only:
 | `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                 |
 
 An unhandled rejection or uncaught exception is logged, then the app shuts down (closing connections and sending the last telemetry) and exits with code 1, after at most 5 seconds. The process manager restarts it.
+
+---
+
+# Health Checks and Caching
+
+Two public probes ([`@nestjs/terminus`](https://docs.nestjs.com/reliability/terminus)) are served outside `/api/v1`, without authentication or rate limiting, and are kept out of request logs and Observe traces:
+
+| Endpoint      | Use       | Answers                                                                                                  |
+| ------------- | --------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /health` | Liveness  | `200` while the process runs; it checks no dependency, so a database outage never restarts the app       |
+| `GET /ready`  | Readiness | `200` when the database answers within 1 s; `503` when it does not. Without Redis: `200` with `degraded` |
+
+The body lists only each check's status (`{ "status": "ok", "checks": { "database": "up", "cache": "up" } }`); failure details go to the server log. On `SIGTERM` both answer `503` for 3 seconds before the app closes, so a load balancer stops sending traffic first. HTTP keep-alive lasts 65 seconds, longer than a load balancer's idle timeout.
+
+Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the reset-code attempt counter. It is optional for everything else: while it is down, cached requests read from the database (about 1 second slower, since each cache call waits 250 ms for Redis), `/ready` reports `degraded`, and the client reconnects in the background.
+
+---
+
+# Running with Docker
+
+The `Dockerfile` builds a production image on Node.js 26 (the version `package.json` requires): production dependencies only, run as the non-root `node` user, no `.env` inside, with a health check on `/health`. Configure it with environment variables; `NODE_ENV=production` is set in the image, and the database connection then requires TLS. Pass the commit for release tracking in Observe:
+
+```bash
+docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t api-postgre-sql .
+docker run --rm --env-file <production env file> api-postgre-sql npm run migration:run:prod   # release step
+```
+
+`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. It never reads the app's `.env`, so it cannot reach Supabase, Brevo or Firebase: email, push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
+
+```bash
+export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
+docker compose up -d --build
+docker compose run --rm --no-deps app node dist/seed.js   # creates the local super admin (SUPER_ADMIN_* defaults)
+docker compose down        # add -v to delete the local data
+```
+
+`LOCAL_APP_PORT` changes the published port and `LOCAL_ALLOWED_ORIGINS` the allowed browser origins. The stack runs the app with `NODE_ENV=development`, because the local PostgreSQL has no TLS.
 
 ---
 
