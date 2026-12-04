@@ -1,6 +1,6 @@
 # Audit Backlog
 
-Open findings from the production audit, to be handled in later stages. Stages A, B and C, and steps D1 to D3 of Stage D (with the D-03 fix), are done on branch `audit/stages-a-b`.
+Open findings from the production audit, to be handled in later stages. Stages A, B and C, and steps D1 to D4 of Stage D (with the D-03 fix), are done on branch `audit/stages-a-b`.
 
 ## Found in Stage C
 
@@ -28,15 +28,15 @@ Open findings from the production audit, to be handled in later stages. Stages A
 
 ## Carried over from Stage B
 
-| ID   | Severity | Finding                                                                                                                                                                                      |
-| ---- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B-13 | Medium   | Personal data (emails, user ids alongside names) in log lines.                                                                                                                               |
-| B-14 | Medium   | FCM tokens are deleted after any send failure, not only for invalid tokens (and with a read-modify-write on `fcm_tokens`); the email client has no timeout; development can send real email. |
-| B-17 | Medium   | `process.exit` on `unhandledRejection`; no socket.io Redis adapter, so socket events and disconnects only reach clients on the same instance.                                                |
-| B-18 | Medium   | Dead code: `CommonModule`/cron utility, `TenantModule`, custom `ValidationPipe`, `DatabaseService` (`SocketAuthGuard` was removed in D2). Planned for D5.                                    |
-| B-L1 | Low      | Missing `ParseUUIDPipe` on `GET /companies/:companyId/users`.                                                                                                                                |
-| B-L2 | Low      | Profile `name` allows 32 characters but the column holds 30.                                                                                                                                 |
-| B-L3 | Low      | `toRole` values in notifications are not validated against the known roles.                                                                                                                  |
+| ID   | Severity | Finding                                                                                                                                                                                                             |
+| ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B-13 | Medium   | Personal data (emails, user ids alongside names) in log lines.                                                                                                                                                      |
+| B-14 | Medium   | FCM tokens are deleted after any send failure, not only for invalid tokens (and with a read-modify-write on `fcm_tokens`); the email client has no timeout; development can send real email.                        |
+| B-17 | Medium   | `process.exit` on `unhandledRejection`; no socket.io Redis adapter, so socket events and disconnects only reach clients on the same instance.                                                                       |
+| B-18 | Medium   | Dead code: `CommonModule`/cron utility, `TenantModule`, custom `ValidationPipe`, `DatabaseService` (`SocketAuthGuard` was removed in D2, `RolesGuard` and both `CompanyContextGuard` copies in D4). Planned for D5. |
+| B-L1 | Low      | Missing `ParseUUIDPipe` on `GET /companies/:companyId/users`.                                                                                                                                                       |
+| B-L2 | Low      | Profile `name` allows 32 characters but the column holds 30.                                                                                                                                                        |
+| B-L3 | Low      | `toRole` values in notifications are not validated against the known roles.                                                                                                                                         |
 
 ## Planned stages
 

@@ -8,13 +8,19 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { AuthorizationService } from '@nestjs/authorization';
 import { UsersRepository } from './repository/users.repository.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { EmailService } from '../../../shared/email/email.service.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
-import { isGlobalRole, GLOBAL_ROLES } from '../../../common/constants/index.js';
+import {
+  isGlobalRole,
+  GLOBAL_ROLES,
+  type UserRole,
+} from '../../../common/constants/index.js';
+import { UserManagementPolicy } from './policies/user-management.policy.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
@@ -22,7 +28,7 @@ import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
 export interface UserManagementRequester {
   id: string;
-  role: string;
+  role: UserRole;
   companyId: string | null | undefined;
 }
 
@@ -38,10 +44,11 @@ export class UsersService {
     private socketGateway: SocketGateway,
     private tokenService: TokenService,
     private passwordHasher: PasswordHasher,
+    private authorization: AuthorizationService,
   ) {}
 
   async createUser(
-    requesterRole: string,
+    requesterRole: UserRole,
     requesterCompanyId: string | null | undefined,
     createUserDto: CreateUserDto,
   ): Promise<UserResponseDto> {
@@ -59,7 +66,14 @@ export class UsersService {
       );
     }
 
-    if (role === 'admin' && requesterRole !== 'super-admin') {
+    if (
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'grantRole',
+        { role: requesterRole },
+        role,
+      ))
+    ) {
       throw new ForbiddenException('Only super admin can create admin user');
     }
 
@@ -172,7 +186,14 @@ export class UsersService {
       throw new BadRequestException('Role is required');
     }
 
-    if (updateUserDto.role === 'admin' && requester.role !== 'super-admin') {
+    if (
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'grantRole',
+        requester,
+        updateUserDto.role,
+      ))
+    ) {
       throw new ForbiddenException(
         'Only super admin can assign the admin role',
       );
@@ -245,12 +266,6 @@ export class UsersService {
     id: string,
     requester: UserManagementRequester,
   ): Promise<User> {
-    if (id === requester.id) {
-      throw new ForbiddenException(
-        'You cannot change your own account from the admin dashboard',
-      );
-    }
-
     const user = await this.findScopedUser(
       id,
       requester.role,
@@ -258,11 +273,17 @@ export class UsersService {
     );
 
     if (
-      requester.role !== 'super-admin' &&
-      (user.role === 'admin' || user.role === 'super-admin')
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'manage',
+        requester,
+        user,
+      ))
     ) {
       throw new ForbiddenException(
-        'Only super admin can manage admin accounts',
+        user.id === requester.id
+          ? 'You cannot change your own account from the admin dashboard'
+          : 'Only super admin can manage admin accounts',
       );
     }
 

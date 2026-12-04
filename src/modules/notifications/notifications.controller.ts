@@ -6,23 +6,22 @@ import {
   Body,
   Query,
   Param,
-  UseGuards,
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { NotificationsService } from './notifications.service.js';
 import { CreateNotificationDto } from './dto/create-notification.dto.js';
 import { NotificationResponseDto } from './dto/notification-response.dto.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { CompanyContextGuard } from '../../common/guards/company-context.guard.js';
+import { Can } from '@nestjs/authorization';
+import { NotificationPolicy } from './policies/notification.policy.js';
+import { companyContextOf } from '../../common/utils/company-context.util.js';
 import { NotificationQueryDto } from './dto/notification-query.dto.js';
 import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
 import type { Request } from '../../common/interfaces/request.interface.js';
 import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
 
 @Controller('notifications')
-@UseGuards(RolesGuard, CompanyContextGuard)
+@Can(NotificationPolicy, 'read')
 export class NotificationsController {
   constructor(private notificationsService: NotificationsService) {}
 
@@ -30,12 +29,12 @@ export class NotificationsController {
     return {
       userId: req.user!.id,
       role: req.user!.role,
-      companyId: req.companyId ?? null,
+      companyId: companyContextOf(req.user!),
     };
   }
 
   @Post()
-  @Roles('super-admin', 'admin')
+  @Can(NotificationPolicy, 'send')
   async createNotification(
     @Body() createNotificationDto: CreateNotificationDto,
     @Req() req: Request,
@@ -43,12 +42,12 @@ export class NotificationsController {
     return this.notificationsService.createNotification(
       createNotificationDto,
       req.user!.id,
-      req.companyId ?? null,
+      companyContextOf(req.user!),
     );
   }
 
   @Post('send')
-  @Roles('super-admin', 'admin')
+  @Can(NotificationPolicy, 'send')
   async createAndSendNotification(
     @Body() createNotificationDto: CreateNotificationDto,
     @Req() req: Request,
@@ -56,7 +55,7 @@ export class NotificationsController {
     return this.notificationsService.createAndSendNotification(
       createNotificationDto,
       req.user!.id,
-      req.companyId ?? null,
+      companyContextOf(req.user!),
     );
   }
 

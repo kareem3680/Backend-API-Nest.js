@@ -11,6 +11,7 @@ import { Server } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
 import { Injectable } from '@nestjs/common';
 import { WsAuthenticator } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { SocketRateLimiter } from './socket.rate-limiter.js';
 import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper.js';
 import { emitSocketError } from './helpers/socket.error-handler.js';
@@ -25,6 +26,7 @@ import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 @WebSocketGateway()
+@Can.Anyone()
 export class SocketGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {

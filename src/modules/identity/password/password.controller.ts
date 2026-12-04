@@ -6,6 +6,7 @@ import { VerifyResetCodeDto } from './dto/verify-reset-code.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { UpdatePasswordDto } from './dto/update-password.dto.js';
 import { Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('forget-password')
@@ -79,6 +80,7 @@ export class PasswordController {
 export class UpdatePasswordController {
   constructor(private passwordService: PasswordService) {}
 
+  @Can.Anyone()
   @Patch()
   async updateMyPassword(
     @Req() req: Request,

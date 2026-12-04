@@ -270,10 +270,20 @@ Read state is tracked per recipient: when one user reads a notification, it stay
 
 # Role-Based Access Control (RBAC)
 
-| Role          | Companies   | Users (Admin Dashboard)       | Notifications | Scope  |
-| ------------- | ----------- | ----------------------------- | ------------- | ------ |
-| `super-admin` | Full Access | Full Access (all companies)   | Full Access   | Global |
-| `admin`       | No Access   | Regular users (all companies) | Full Access   | Global |
+| Role          | Companies   | Users (Admin Dashboard)       | Notifications | Scope   |
+| ------------- | ----------- | ----------------------------- | ------------- | ------- |
+| `super-admin` | Full Access | Full Access (all companies)   | Full Access   | Global  |
+| `admin`       | No Access   | Regular users (all companies) | Full Access   | Global  |
+| `user`        | No Access   | No Access                     | Own (read)    | Company |
+
+Permissions are enforced with `@nestjs/authorization`, which denies any route that declares no check:
+
+- `CompanyPolicy`: `/companies/*` is for `super-admin`.
+- `UserManagementPolicy`: `/admin-dashboard/*` is for `super-admin` and `admin`; only `super-admin` grants the `admin` role or manages admin accounts, and nobody changes their own account there.
+- `NotificationPolicy`: sending is for `super-admin` and `admin`; reading needs a global role or a company.
+- Own-account routes (`/profile/me`, `/update-password`, `/auth/log-out`) and socket messages are open to any signed-in user, who only acts on their own account.
+
+No credentials answers `401`; a signed-in user without the permission gets `403`.
 
 ---
 

@@ -1,5 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { AuthorizationService } from '@nestjs/authorization';
+import { UserManagementPolicy } from './policies/user-management.policy.js';
 import { Repository } from 'typeorm';
 import { UsersService, UserManagementRequester } from './users.service.js';
 import { UsersRepository } from './repository/users.repository.js';
@@ -7,6 +9,19 @@ import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { EmailService } from '../../../shared/email/email.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+
+// Runs the real policy, so these tests cover the rules the service enforces through it.
+const policyBackedAuthorization = (): AuthorizationService => {
+  const policy = new UserManagementPolicy();
+  return {
+    can: (
+      _policy: unknown,
+      ability: 'grantRole' | 'manage',
+      ...args: never[]
+    ) =>
+      Promise.resolve((policy[ability] as (...a: never[]) => boolean)(...args)),
+  } as unknown as AuthorizationService;
+};
 
 describe('UsersService account management rules', () => {
   let stored: Map<string, User>;
@@ -53,6 +68,7 @@ describe('UsersService account management rules', () => {
       socketGateway as unknown as SocketGateway,
       tokenService as unknown as TokenService,
       new PasswordHasher({ logN: 10 }),
+      policyBackedAuthorization(),
     );
   });
 

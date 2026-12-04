@@ -7,7 +7,6 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -15,19 +14,18 @@ import { CompaniesService } from './companies.service.js';
 import { CreateCompanyDto } from './dto/create-company.dto.js';
 import { UpdateCompanyDto } from './dto/update-company.dto.js';
 import { CompanyResponseDto } from './dto/company-response.dto.js';
-import { Roles } from '../../../common/decorators/roles.decorator.js';
-import { RolesGuard } from '../../../common/guards/roles.guard.js';
+import { Can } from '@nestjs/authorization';
+import { CompanyPolicy } from './policies/company.policy.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 
 @Controller('companies')
-@UseGuards(RolesGuard)
+@Can(CompanyPolicy, 'manage')
 export class CompaniesController {
   constructor(private companiesService: CompaniesService) {}
 
   @Post()
-  @Roles('super-admin')
   async createCompany(
     @Body() createCompanyDto: CreateCompanyDto,
     @Req() req: Request,
@@ -36,7 +34,6 @@ export class CompaniesController {
   }
 
   @Get()
-  @Roles('super-admin')
   async getCompanies(
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<CompanyResponseDto>> {
@@ -44,7 +41,6 @@ export class CompaniesController {
   }
 
   @Get(':id')
-  @Roles('super-admin')
   async getCompany(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
@@ -52,7 +48,6 @@ export class CompaniesController {
   }
 
   @Patch(':id')
-  @Roles('super-admin')
   async updateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateCompanyDto: UpdateCompanyDto,
@@ -66,7 +61,6 @@ export class CompaniesController {
   }
 
   @Delete(':id')
-  @Roles('super-admin')
   async deleteCompany(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ status: string; message: string }> {
@@ -78,7 +72,6 @@ export class CompaniesController {
   }
 
   @Patch('deactivate/:id')
-  @Roles('super-admin')
   async deactivateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
@@ -91,7 +84,6 @@ export class CompaniesController {
   }
 
   @Patch('activate/:id')
-  @Roles('super-admin')
   async activateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
@@ -104,7 +96,6 @@ export class CompaniesController {
   }
 
   @Get(':companyId/users')
-  @Roles('super-admin')
   async getCompanyUsers(
     @Param('companyId') companyId: string,
     @Query() query: Record<string, unknown>,
