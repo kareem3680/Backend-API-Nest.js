@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
+import type { EntityManager } from 'typeorm';
 import { NotificationsRepository } from './repository/notifications.repository.js';
 import { NotificationCache } from './cache/notification.cache.js';
 import { CreateNotificationDto } from './dto/create-notification.dto.js';
@@ -7,11 +9,13 @@ import { NotificationResponseDto } from './dto/notification-response.dto.js';
 import { PaginationDto } from '../../common/dto/pagination.dto.js';
 import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
 import { SocketGateway } from '../../shared/socket/socket.gateway.js';
-import { FcmService } from '../../shared/fcm/fcm.service.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
-import { UsersRepository } from '../identity/users/repository/users.repository.js';
 import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants.js';
 import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
+import {
+  NOTIFICATION_CREATED,
+  NotificationCreatedPayload,
+} from './consumers/notification-delivery.consumer.js';
 
 @Injectable()
 export class NotificationsService {
@@ -19,10 +23,9 @@ export class NotificationsService {
 
   constructor(
     private notificationsRepository: NotificationsRepository,
-    private usersRepository: UsersRepository,
     private socketGateway: SocketGateway,
-    private fcmService: FcmService,
     private notificationCache: NotificationCache,
+    private outbox: Outbox<EntityManager>,
   ) {}
 
   async createNotification(
@@ -50,124 +53,25 @@ export class NotificationsService {
     userId: string,
     companyId: string | null,
   ): Promise<NotificationResponseDto> {
-    const { toUser, toRole, title, message } = createDto;
-
-    const notification = await this.notificationsRepository.create({
-      ...createDto,
-      fromUserId: userId,
-      companyId,
-    });
-
-    const notificationDto = plainToInstance(
-      NotificationResponseDto,
-      notification,
-      {
-        excludeExtraneousValues: true,
-      },
+    const notification = await this.notificationsRepository.createInTransaction(
+      { ...createDto, fromUserId: userId, companyId },
+      (manager, created) =>
+        this.outbox.add<NotificationCreatedPayload>(manager, {
+          topic: NOTIFICATION_CREATED,
+          payload: { notificationId: created.id },
+        }),
     );
-
-    const socketSentUsers = new Set<string>();
-    const fcmTokensToClean: Map<string, string> = new Map();
-
-    if (toUser && toUser.length > 0) {
-      const users = await this.usersRepository.findUsersByIds(
-        toUser,
-        companyId,
-      );
-
-      for (const user of users) {
-        this.socketGateway.emitToUser(
-          user.id,
-          SOCKET_EVENTS.NEW_NOTIFICATION,
-          notificationDto,
-        );
-        socketSentUsers.add(user.id);
-
-        if (user.fcmTokens && user.fcmTokens.length > 0) {
-          for (const token of user.fcmTokens) {
-            fcmTokensToClean.set(token, user.id);
-          }
-        }
-      }
-    }
-
-    if (toRole && toRole.length > 0 && companyId) {
-      const users = await this.usersRepository.findUsersByRoles(
-        toRole,
-        companyId,
-      );
-
-      for (const user of users) {
-        if (!socketSentUsers.has(user.id)) {
-          this.socketGateway.emitToUser(
-            user.id,
-            SOCKET_EVENTS.NEW_NOTIFICATION,
-            notificationDto,
-          );
-          socketSentUsers.add(user.id);
-        }
-
-        if (user.fcmTokens && user.fcmTokens.length > 0) {
-          for (const token of user.fcmTokens) {
-            if (!fcmTokensToClean.has(token)) {
-              fcmTokensToClean.set(token, user.id);
-            }
-          }
-        }
-      }
-    }
-
-    const invalidTokens: Map<string, string> = new Map();
-
-    if (fcmTokensToClean.size > 0 && this.fcmService.isInitialized()) {
-      const tokens = Array.from(fcmTokensToClean.keys());
-      const result = await this.fcmService.sendFCMBatch(
-        tokens,
-        title,
-        message,
-        {
-          notificationId: notification.id,
-          module: notification.module,
-          importance: notification.importance,
-        },
-      );
-
-      for (const failedToken of result.failedTokens) {
-        const failedUserId = fcmTokensToClean.get(failedToken);
-        if (failedUserId) {
-          invalidTokens.set(failedToken, failedUserId);
-        }
-      }
-    }
-
-    if (invalidTokens.size > 0) {
-      const tokensByUser = new Map<string, string[]>();
-      for (const [token, uid] of invalidTokens) {
-        if (!tokensByUser.has(uid)) {
-          tokensByUser.set(uid, []);
-        }
-        tokensByUser.get(uid)!.push(token);
-      }
-
-      for (const [uid, tokens] of tokensByUser) {
-        const user = await this.usersRepository.findOne(uid);
-        if (user) {
-          const newTokens = user.fcmTokens.filter((t) => !tokens.includes(t));
-          await this.usersRepository.update(uid, { fcmTokens: newTokens });
-        }
-      }
-    }
+    this.outbox.notify();
 
     await this.invalidateRecipients(createDto, companyId);
 
-    this.logger.info('Notification created and sent', {
+    this.logger.info('Notification created and queued for delivery', {
       id: notification.id,
-      socketSent: socketSentUsers.size,
-      fcmSuccess: fcmTokensToClean.size - invalidTokens.size,
-      fcmFailed: invalidTokens.size,
     });
 
-    return notificationDto;
+    return plainToInstance(NotificationResponseDto, notification, {
+      excludeExtraneousValues: true,
+    });
   }
 
   async getUserNotifications(

@@ -11,6 +11,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { DatabaseModule } from './shared/database/database.module.js';
+import { OutboxStoreModule } from './shared/outbox/outbox-store.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { SocketModule } from './shared/socket/socket.module.js';
@@ -61,6 +62,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       },
     }),
     DatabaseModule,
+    OutboxStoreModule,
     CacheModule,
     EmailModule,
     SocketModule,

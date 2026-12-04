@@ -108,6 +108,17 @@ export class UsersRepository extends BaseRepository<User> {
     });
   }
 
+  async removeFcmTokens(userId: string, tokens: string[]): Promise<void> {
+    await this.repository
+      .createQueryBuilder()
+      .update(User)
+      .set({ fcmTokens: () => '(fcm_tokens::jsonb - :tokens::text[])::json' })
+      .where('id = :userId', { userId })
+      .andWhere('fcm_tokens::jsonb ?| :tokens::text[]')
+      .setParameter('tokens', tokens)
+      .execute();
+  }
+
   async countByCompany(companyId: string): Promise<number> {
     return this.repository.count({ where: { companyId } });
   }

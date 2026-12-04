@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository, SelectQueryBuilder } from 'typeorm';
+import { EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Notification } from '../entities/notification.entity.js';
 import { NotificationRead } from '../entities/notification-read.entity.js';
 import { BaseRepository } from '../../../shared/database/base.repository.js';
@@ -20,6 +20,22 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     private readonly readsRepository: Repository<NotificationRead>,
   ) {
     super(repository);
+  }
+
+  async createInTransaction(
+    data: Partial<Notification>,
+    inTransaction: (
+      manager: EntityManager,
+      notification: Notification,
+    ) => unknown,
+  ): Promise<Notification> {
+    return this.repository.manager.transaction(async (manager) => {
+      const notification = await manager.save(
+        manager.create(Notification, data),
+      );
+      await inTransaction(manager, notification);
+      return notification;
+    });
   }
 
   private visibleTo(

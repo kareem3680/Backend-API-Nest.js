@@ -9,6 +9,7 @@ import { NotificationRead } from './entities/notification-read.entity.js';
 import { UsersRepository } from '../identity/users/repository/users.repository.js';
 import { User } from '../identity/entities/user.entity.js';
 import { NotificationPolicy } from './policies/notification.policy.js';
+import { NotificationDeliveryConsumer } from './consumers/notification-delivery.consumer.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, NotificationRead, User])],
@@ -19,6 +20,7 @@ import { NotificationPolicy } from './policies/notification.policy.js';
     NotificationCache,
     UsersRepository,
     NotificationPolicy,
+    NotificationDeliveryConsumer,
   ],
   exports: [NotificationsService],
 })

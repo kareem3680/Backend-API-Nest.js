@@ -9,6 +9,7 @@ export interface FcmBatchResult {
   success: number;
   failed: number;
   failedTokens: string[];
+  invalidTokens: string[];
 }
 
 export interface FcmSendToUsersResult {

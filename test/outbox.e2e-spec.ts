@@ -1,0 +1,172 @@
+import request from 'supertest';
+import { io, Socket } from 'socket.io-client';
+import { User } from '../src/modules/identity/entities/user.entity.js';
+import { Company } from '../src/modules/identity/entities/company.entity.js';
+import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
+import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
+import { NotificationsRepository } from '../src/modules/notifications/repository/notifications.repository.js';
+import { UsersRepository } from '../src/modules/identity/users/repository/users.repository.js';
+import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
+import {
+  createCompany,
+  createE2eApp,
+  createUser,
+  E2eContext,
+  tokensFor,
+} from './e2e-app.js';
+
+const waitFor = async <T>(
+  check: () => Promise<T | undefined>,
+  timeoutMs = 10_000,
+): Promise<T> => {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error('Timed out waiting for the outbox');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};
+
+describe('Outbox delivery (e2e)', () => {
+  let ctx: E2eContext;
+  let companyA: Company;
+  let companyB: Company;
+  let superAdmin: User;
+  let userA: User;
+  let userB: User;
+  const sockets: Socket[] = [];
+
+  const api = (path: string) => `/api/v1${path}`;
+
+  const connect = async (user: User) => {
+    const { accessToken } = await tokensFor(ctx, user);
+    const socket = io(ctx.url.replace('[::1]', '127.0.0.1'), {
+      auth: { token: accessToken },
+      transports: ['websocket'],
+      reconnection: false,
+      forceNew: true,
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.on('connect', () => resolve());
+      socket.on('connect_error', reject);
+    });
+    const received: { id: string }[] = [];
+    socket.on(SOCKET_EVENTS.NEW_NOTIFICATION, (payload: { id: string }) =>
+      received.push(payload),
+    );
+    return received;
+  };
+
+  const pendingMessages = async (notificationId: string) => {
+    const rows: unknown[] = await ctx.dataSource.query(
+      `SELECT 1 FROM nest_outbox.messages WHERE payload->>'notificationId' = $1`,
+      [notificationId],
+    );
+    return rows.length;
+  };
+
+  beforeAll(async () => {
+    ctx = await createE2eApp();
+    companyA = await createCompany(ctx, 'outbox-a');
+    companyB = await createCompany(ctx, 'outbox-b');
+    superAdmin = await createUser(ctx, 'outbox-root', 'super-admin', null);
+    userA = await createUser(ctx, 'outbox-user-a', 'user', companyA.id);
+    userB = await createUser(ctx, 'outbox-user-b', 'user', companyB.id);
+  });
+
+  afterAll(async () => {
+    sockets.forEach((socket) => socket.close());
+    await ctx?.app.close();
+  });
+
+  it('delivers a sent notification to the recipient socket after commit', async () => {
+    const received = await connect(userA);
+    const { accessToken } = await tokensFor(ctx, superAdmin);
+
+    const res = await request(ctx.app.getHttpServer())
+      .post(api('/notifications/send'))
+      .send({ title: 'Queued', message: 'Hello', toUser: [userA.id] })
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+    const id = (res.body as { data: { id: string } }).data.id;
+
+    const delivered = await waitFor(async () =>
+      received.find((n) => n.id === id),
+    );
+    expect(delivered).toMatchObject({ id, title: 'Queued' });
+    await waitFor(async () =>
+      (await pendingMessages(id)) === 0 ? true : undefined,
+    );
+
+    const inbox: { consumer: string }[] = await ctx.dataSource.query(
+      `SELECT i.consumer FROM nest_outbox.inbox i ORDER BY i.consumer`,
+    );
+    expect(inbox.map((row) => row.consumer)).toEqual(
+      expect.arrayContaining(['notification-push', 'notification-socket']),
+    );
+  });
+
+  it('resolves recipients within the notification company only', async () => {
+    const receivedA = await connect(userA);
+    const receivedB = await connect(userB);
+
+    const sent = await ctx.app
+      .get(NotificationsService)
+      .createAndSendNotification(
+        {
+          title: 'Company wide',
+          message: 'Only A',
+          toRole: ['user'],
+          toUser: [userB.id],
+        },
+        superAdmin.id,
+        companyA.id,
+      );
+
+    await waitFor(async () => receivedA.find((n) => n.id === sent.id));
+    await waitFor(async () =>
+      (await pendingMessages(sent.id)) === 0 ? true : undefined,
+    );
+    expect(receivedB.find((n) => n.id === sent.id)).toBeUndefined();
+  });
+
+  it('keeps no notification when the outbox write fails', async () => {
+    const title = `rollback-${Date.now()}`;
+
+    await expect(
+      ctx.app
+        .get(NotificationsRepository)
+        .createInTransaction({ title, message: 'x' }, () => {
+          throw new Error('outbox down');
+        }),
+    ).rejects.toThrow('outbox down');
+
+    await expect(
+      ctx.dataSource.getRepository(Notification).countBy({ title }),
+    ).resolves.toBe(0);
+  });
+
+  it('removes only the given push tokens, for that user only', async () => {
+    const repo = ctx.dataSource.getRepository(User);
+    await repo.update(userA.id, { fcmTokens: ['a1', 'shared', 'a2'] });
+    await repo.update(userB.id, { fcmTokens: ['shared', 'b1'] });
+
+    await ctx.app
+      .get(UsersRepository)
+      .removeFcmTokens(userA.id, ['a1', 'shared', 'missing']);
+
+    expect((await repo.findOneByOrFail({ id: userA.id })).fcmTokens).toEqual([
+      'a2',
+    ]);
+    expect((await repo.findOneByOrFail({ id: userB.id })).fcmTokens).toEqual([
+      'shared',
+      'b1',
+    ]);
+  });
+});
