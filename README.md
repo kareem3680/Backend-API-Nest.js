@@ -217,9 +217,12 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
   "password": "",
   "passwordConfirmation": "",
   "position": "",
-  "role": ""
+  "role": "",
+  "companyId": ""
 }
 ```
+
+`admin` and `super-admin` have no company of their own, so they send the `companyId` of the user's company when creating a `user`.
 
 ---
 
@@ -301,6 +304,15 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 - WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
 - The welcome email after sign-up or user creation is sent in the background; reset-code emails are sent during the request.
+
+---
+
+# Rate Limits
+
+Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute and each `/forget-password/*` route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
+
+- The app trusts one proxy hop (`trust proxy` = 1): the client address is the last one the proxy added to `X-Forwarded-For`. Run it behind exactly one reverse proxy or load balancer; exposed directly, a client can send its own `X-Forwarded-For` and get a fresh limit with each address.
+- Counters are kept in each instance's memory: with several instances, a client gets the limit once per instance, and a restart clears them.
 
 ---
 
@@ -422,3 +434,7 @@ docker stop api-e2e-pg api-e2e-redis
 Never point the e2e tests at a shared or production database: they apply the migrations on startup and write test data.
 
 `test/authorization.e2e-spec.ts` calls every route as a guest, a user, an admin and the super admin, and fails when a route or socket handler declares no permission (`@Can()`, `@Can.Anyone()` or `@Public()`) or is missing from its matrix. Add new routes to it.
+
+## Postman
+
+`Multi-Tenant API postgreSQL.postman_collection.json` covers every route. Its environment needs `MainHost` (for example `http://localhost:8000`); Log-In stores `JWT` and `REFRESH_TOKEN` in it. Record ids are collection variables: Create Company sets `{{companyId}}`, Create User and Create User In Company set `{{userId}}`, and Create Notification and Send Notification set `{{notificationId}}`, which the requests on a single record then use.
