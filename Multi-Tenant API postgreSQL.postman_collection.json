@@ -782,7 +782,18 @@
               ]
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"companyId\", id);\n}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Create User In Company",
@@ -806,7 +817,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"Company User\",\n    \"email\": \"Company-User@test.com\",\n    \"profileImage\": \"profileImage.jpg\",\n    \"phone\": \"+201545800540\",\n    \"password\": \"Company01000\",\n    \"passwordConfirmation\": \"Company01000\",\n    \"position\": \"user\",\n    \"role\": \"user\",\n    \"companyId\": \"f2d7300d-31ba-4111-92d6-d5a29cc7728e\"\n}",
+              "raw": "{\n    \"name\": \"Company User\",\n    \"email\": \"Company-User@test.com\",\n    \"profileImage\": \"profileImage.jpg\",\n    \"phone\": \"+201545800540\",\n    \"password\": \"Company01000\",\n    \"passwordConfirmation\": \"Company01000\",\n    \"position\": \"user\",\n    \"role\": \"user\",\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -825,7 +836,18 @@
               ]
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get All Companies",
@@ -948,7 +970,7 @@
               }
             },
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/2d9d8445-eea6-462d-b99e-875b2a76ae26",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -956,7 +978,7 @@
                 "api",
                 "v1",
                 "companies",
-                "2d9d8445-eea6-462d-b99e-875b2a76ae26"
+                "{{companyId}}"
               ]
             }
           },
@@ -983,7 +1005,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/2d9d8445-eea6-462d-b99e-875b2a76ae26",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -991,7 +1013,7 @@
                 "api",
                 "v1",
                 "companies",
-                "2d9d8445-eea6-462d-b99e-875b2a76ae26"
+                "{{companyId}}"
               ]
             }
           },
@@ -1018,7 +1040,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1026,7 +1048,7 @@
                 "api",
                 "v1",
                 "companies",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -1053,7 +1075,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/deactivate/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/deactivate/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1062,7 +1084,7 @@
                 "v1",
                 "companies",
                 "deactivate",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -1089,7 +1111,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/activate/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/activate/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1098,7 +1120,7 @@
                 "v1",
                 "companies",
                 "activate",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -1125,7 +1147,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/31764944-a76e-4984-aa74-0f57728daeb1/users",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}/users",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1133,7 +1155,7 @@
                 "api",
                 "v1",
                 "companies",
-                "31764944-a76e-4984-aa74-0f57728daeb1",
+                "{{companyId}}",
                 "users"
               ],
               "query": [
@@ -1224,7 +1246,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\",\n    \"phone\": \"\",\n    \"password\": \"\",\n    \"passwordConfirmation\": \"\",\n    \"position\": \"\",\n    \"role\": \"\"\n}",
+              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\",\n    \"phone\": \"\",\n    \"password\": \"\",\n    \"passwordConfirmation\": \"\",\n    \"position\": \"\",\n    \"role\": \"\",\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1243,7 +1265,18 @@
               ]
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get All Users",
@@ -1352,7 +1385,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1360,7 +1393,7 @@
                 "api",
                 "v1",
                 "admin-dashboard",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1396,7 +1429,7 @@
               }
             },
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/61224d0d-94ca-4166-92b8-fd714e5d9761",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1404,7 +1437,7 @@
                 "api",
                 "v1",
                 "admin-dashboard",
-                "61224d0d-94ca-4166-92b8-fd714e5d9761"
+                "{{userId}}"
               ]
             }
           },
@@ -1431,7 +1464,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/deactivate/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/deactivate/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1440,7 +1473,7 @@
                 "v1",
                 "admin-dashboard",
                 "deactivate",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1467,7 +1500,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/activate/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/activate/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1476,7 +1509,7 @@
                 "v1",
                 "admin-dashboard",
                 "activate",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1528,7 +1561,18 @@
               ]
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Send Notification",
@@ -1552,7 +1596,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toUser\": [\"6a1feedb82b9c8d2c14e937c\"]\n}",
+              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toUser\": [\"{{userId}}\"]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1572,7 +1616,18 @@
               ]
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get All Notifications",
@@ -1794,7 +1849,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/notifications/mark/380da77c-9e86-4b64-a097-5aec1e0c3b5c",
+              "raw": "{{MainHost}}/api/v1/notifications/mark/{{notificationId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1803,13 +1858,30 @@
                 "v1",
                 "notifications",
                 "mark",
-                "380da77c-9e86-4b64-a097-5aec1e0c3b5c"
+                "{{notificationId}}"
               ]
             }
           },
           "response": []
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "companyId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "string"
     }
   ]
 }
