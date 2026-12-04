@@ -10,7 +10,7 @@ import {
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { UsersService } from './users.service.js';
+import { UsersService, UserManagementRequester } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
@@ -67,8 +67,7 @@ export class UsersController {
     return this.usersService.updateUserRole(
       id,
       updateUserDto,
-      req.user!.role,
-      req.companyId,
+      this.toRequester(req),
     );
   }
 
@@ -78,7 +77,7 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ message: string }> {
-    await this.usersService.deactivateUser(id, req.user!.role, req.companyId);
+    await this.usersService.deactivateUser(id, this.toRequester(req));
     return { message: 'User deactivated successfully' };
   }
 
@@ -88,7 +87,15 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ message: string }> {
-    await this.usersService.activateUser(id, req.user!.role, req.companyId);
+    await this.usersService.activateUser(id, this.toRequester(req));
     return { message: 'User activated successfully' };
+  }
+
+  private toRequester(req: Request): UserManagementRequester {
+    return {
+      id: req.user!._id,
+      role: req.user!.role,
+      companyId: req.companyId,
+    };
   }
 }

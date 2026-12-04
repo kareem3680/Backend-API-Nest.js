@@ -1,6 +1,9 @@
-import { IsString } from 'class-validator';
+import { IsEmail, Matches } from 'class-validator';
 
 export class VerifyResetCodeDto {
-  @IsString()
+  @IsEmail()
+  email!: string;
+
+  @Matches(/^\d{6}$/, { message: 'resetCode must be a 6-digit code' })
   resetCode!: string;
 }

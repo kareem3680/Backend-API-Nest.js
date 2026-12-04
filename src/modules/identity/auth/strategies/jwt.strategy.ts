@@ -5,10 +5,10 @@ import { Strategy, ExtractJwt } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { UsersRepository } from '../../users/repository/users.repository.js';
-import { isGlobalRole } from '../../../../common/constants/index.js';
 import { JwtPayload } from '../../../../common/interfaces/jwt-payload.interface.js';
 import { JwtUserResponseDto } from '../dto/jwt-user-response.dto.js';
 import { jwtConfig } from '../../../../config/jwt.config.js';
+import { getSessionError } from '../session-validation.js';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -25,29 +25,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   async validate(payload: JwtPayload): Promise<JwtUserResponseDto> {
-    const user = await this.usersRepository.findOne(payload.userId);
+    const user =
+      payload.type === 'access'
+        ? await this.usersRepository.findOne(payload.userId)
+        : null;
 
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
-
-    if (!user.active) {
-      throw new UnauthorizedException(
-        'Your account has been deactivated. Please contact support.',
-      );
-    }
-
-    if (user.changedPasswordAt) {
-      const changedTime = Math.floor(user.changedPasswordAt.getTime() / 1000);
-      if (payload.iat && changedTime > payload.iat) {
-        throw new UnauthorizedException(
-          'Password changed recently. Please login again.',
-        );
-      }
-    }
-
-    if (!isGlobalRole(user.role) && user.companyId !== payload.companyId) {
-      throw new UnauthorizedException('Company mismatch');
+    const sessionError = getSessionError(payload, user);
+    if (sessionError || !user) {
+      throw new UnauthorizedException(sessionError);
     }
 
     return plainToInstance(JwtUserResponseDto, user, {

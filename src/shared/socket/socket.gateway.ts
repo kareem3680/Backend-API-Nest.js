@@ -22,16 +22,11 @@ import { JwtService } from '@nestjs/jwt';
 import { UsersRepository } from '../../modules/identity/users/repository/users.repository.js';
 import { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
 import type { AuthenticatedSocket } from './interfaces/socket.interface.js';
+import { getSessionError } from '../../modules/identity/auth/session-validation.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
-@WebSocketGateway({
-  cors: {
-    origin: '*',
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-})
+@WebSocketGateway()
 export class SocketGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
@@ -76,9 +71,12 @@ export class SocketGateway
         secret,
       });
 
-      const user = await this.usersRepository.findOne(payload.userId);
+      const user =
+        payload.type === 'access'
+          ? await this.usersRepository.findOne(payload.userId)
+          : null;
 
-      if (!user || !user.active) {
+      if (getSessionError(payload, user) || !user) {
         throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
       }
 
@@ -202,6 +200,10 @@ export class SocketGateway
   emitToUser(userId: string, event: string, payload: unknown): void {
     const room = getUserRoom(userId);
     this.server.to(room).emit(event, payload);
+  }
+
+  disconnectUser(userId: string): void {
+    this.server?.in(getUserRoom(userId)).disconnectSockets(true);
   }
 
   emitToUsers(userIds: string[], event: string, payload: unknown): void {

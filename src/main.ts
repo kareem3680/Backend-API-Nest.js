@@ -1,12 +1,10 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule, ObserveInstrument } from './app.module.js';
-import helmet from 'helmet';
-import compression from 'compression';
 import { appConfig } from './config/configuration.js';
 import { LoggerService } from './common/utils/logger.util.js';
+import { configureApp } from './app.setup.js';
 
 const logger = new LoggerService('Bootstrap');
 
@@ -20,35 +18,8 @@ async function bootstrap(): Promise<void> {
     instrument: ObserveInstrument,
   });
 
-  const configService = app.get(ConfigService);
-  const config = appConfig(configService);
-
-  app.set('trust proxy', 1);
-
-  app.use(helmet());
-  app.use(compression());
-
-  app.enableCors({
-    origin: config.allowedOrigins.split(',').map((origin) => origin.trim()),
-    credentials: true,
-  });
-
-  app.enableVersioning({
-    type: VersioningType.URI,
-    prefix: 'api/v',
-    defaultVersion: '1',
-  });
-
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  );
+  const config = appConfig(app.get(ConfigService));
+  configureApp(app);
 
   app.enableShutdownHooks();
 

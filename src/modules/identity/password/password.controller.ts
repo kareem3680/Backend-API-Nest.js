@@ -7,6 +7,7 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PasswordService } from './password.service.js';
 import { SendResetCodeDto } from './dto/send-reset-code.dto.js';
 import { VerifyResetCodeDto } from './dto/verify-reset-code.dto.js';
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('forget-password')
+@Throttle({ default: { limit: 5, ttl: 60000 } })
 export class PasswordController {
   constructor(private passwordService: PasswordService) {}
 
@@ -49,7 +51,10 @@ export class PasswordController {
   async verifyResetCode(
     @Body() verifyResetCodeDto: VerifyResetCodeDto,
   ): Promise<{ status: string; message: string }> {
-    await this.passwordService.verifyResetCode(verifyResetCodeDto.resetCode);
+    await this.passwordService.verifyResetCode(
+      verifyResetCodeDto.email,
+      verifyResetCodeDto.resetCode,
+    );
     return {
       status: 'success',
       message: 'Reset code verified successfully',

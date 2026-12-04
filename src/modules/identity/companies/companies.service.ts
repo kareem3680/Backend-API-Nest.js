@@ -15,6 +15,7 @@ import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
 @Injectable()
 export class CompaniesService {
@@ -25,6 +26,7 @@ export class CompaniesService {
     private usersRepository: UsersRepository,
     @InjectRepository(User)
     private userRepository: Repository<User>,
+    private socketGateway: SocketGateway,
   ) {}
 
   async createCompany(
@@ -200,6 +202,12 @@ export class CompaniesService {
       legalState: 'suspended',
     });
     await this.userRepository.update({ companyId: id }, { active: false });
+
+    const companyUsers = await this.userRepository.find({
+      where: { companyId: id },
+      select: { id: true },
+    });
+    companyUsers.forEach((user) => this.socketGateway.disconnectUser(user.id));
 
     this.logger.info('Company deactivated', { id });
   }

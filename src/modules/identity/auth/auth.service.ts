@@ -6,7 +6,6 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
-import * as bcrypt from 'bcryptjs';
 import ms from 'ms';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -14,9 +13,20 @@ import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { EmailService } from '../../../shared/email/email.service.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
+import { sha256Hex } from '../../../common/utils/token-hash.util.js';
+import {
+  JwtPayload,
+  JwtTokenType,
+} from '../../../common/interfaces/jwt-payload.interface.js';
 import { User } from '../entities/user.entity.js';
 import { jwtConfig } from '../../../config/jwt.config.js';
+
+export interface IssuedTokens {
+  accessToken: string;
+  refreshToken: string;
+}
 
 @Injectable()
 export class AuthService {
@@ -27,6 +37,7 @@ export class AuthService {
     private jwtService: JwtService,
     private emailService: EmailService,
     private configService: ConfigService,
+    private socketGateway: SocketGateway,
   ) {}
 
   async validateUser(
@@ -77,14 +88,7 @@ export class AuthService {
       role: 'user',
     });
 
-    const accessToken = this.createAccessToken(user);
-    const refreshTokenObj = await this.createRefreshToken(user);
-
-    await this.usersRepository.updateRefreshToken(
-      user.id,
-      refreshTokenObj.hashed,
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
+    const tokens = await this.issueTokens(user);
 
     this.emailService
       .sendEmail({
@@ -97,17 +101,14 @@ export class AuthService {
         this.logger.error('Email sending failed', { error: err.message }),
       );
 
-    this.logger.info('User registered successfully', {
-      email: user.email,
-      userId: user.id,
-    });
+    this.logger.info('User registered successfully', { userId: user.id });
 
     const response = new AuthResponseDto();
     response.user = plainToInstance(UserResponseDto, user, {
       excludeExtraneousValues: true,
     });
-    response.accessToken = accessToken;
-    response.refreshToken = refreshTokenObj.token;
+    response.accessToken = tokens.accessToken;
+    response.refreshToken = tokens.refreshToken;
 
     return response;
   }
@@ -122,33 +123,24 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (loginDto.fcmToken) {
+      await this.usersRepository.assignFcmToken(
+        validatedUser._id,
+        loginDto.fcmToken,
+      );
+    }
+
     const user = await this.usersRepository.findOne(validatedUser._id);
 
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
 
-    let fcmTokenProvided = false;
-
-    if (loginDto.fcmToken && !user.fcmTokens.includes(loginDto.fcmToken)) {
-      user.fcmTokens.push(loginDto.fcmToken);
-      await this.usersRepository.update(user.id, { fcmTokens: user.fcmTokens });
-      fcmTokenProvided = true;
-    }
-
-    const accessToken = this.createAccessToken(user);
-    const refreshTokenObj = await this.createRefreshToken(user);
-
-    await this.usersRepository.updateRefreshToken(
-      user.id,
-      refreshTokenObj.hashed,
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
+    const tokens = await this.issueTokens(user);
 
     this.logger.info('User logged in successfully', {
       userId: user.id,
-      email: user.email,
-      fcmTokenProvided: fcmTokenProvided,
+      fcmTokenProvided: Boolean(loginDto.fcmToken),
       fcmTokensCount: user.fcmTokens.length,
     });
 
@@ -156,8 +148,8 @@ export class AuthService {
     response.user = plainToInstance(UserResponseDto, user, {
       excludeExtraneousValues: true,
     });
-    response.accessToken = accessToken;
-    response.refreshToken = refreshTokenObj.token;
+    response.accessToken = tokens.accessToken;
+    response.refreshToken = tokens.refreshToken;
 
     return response;
   }
@@ -167,26 +159,31 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token required');
     }
 
-    let decoded: { userId: string };
+    let decoded: JwtPayload;
     try {
-      decoded = this.jwtService.verify(token);
+      decoded = this.jwtService.verify<JwtPayload>(token);
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const user = await this.usersRepository.findOne(decoded.userId);
-    if (!user) {
-      throw new UnauthorizedException('User not found');
+    if (decoded.type !== 'refresh') {
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const isValid = await user.compareRefreshToken(token);
+    const user = await this.usersRepository.findOne(decoded.userId);
+    if (!user || !user.active) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const notExpired =
+      user.refreshTokenExpires !== null &&
+      user.refreshTokenExpires.getTime() > Date.now();
+    const isValid = notExpired && (await user.compareRefreshToken(token));
     if (!isValid) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const accessToken = this.createAccessToken(user);
-
-    return { accessToken };
+    return { accessToken: this.signToken(user, 'access') };
   }
 
   async logout(userId: string): Promise<{ message: string }> {
@@ -198,41 +195,40 @@ export class AuthService {
     }
 
     await this.usersRepository.updateRefreshToken(userId, null, null);
+    this.socketGateway.disconnectUser(userId);
 
     this.logger.info('User logged out successfully', { userId });
 
     return { message: 'Logged out successfully' };
   }
 
-  private createAccessToken(user: User): string {
+  async issueTokens(user: User): Promise<IssuedTokens> {
     const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.accessExpiresIn as ms.StringValue);
+    const accessToken = this.signToken(user, 'access');
+    const refreshToken = this.signToken(user, 'refresh');
 
-    return this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
+    await this.usersRepository.updateRefreshToken(
+      user.id,
+      sha256Hex(refreshToken),
+      new Date(Date.now() + ms(config.refreshExpiresIn as ms.StringValue)),
     );
+
+    return { accessToken, refreshToken };
   }
 
-  private async createRefreshToken(
-    user: User,
-  ): Promise<{ token: string; hashed: string }> {
+  private signToken(user: User, type: JwtTokenType): string {
     const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.refreshExpiresIn as ms.StringValue);
+    const expiresIn =
+      type === 'access' ? config.accessExpiresIn : config.refreshExpiresIn;
+    const payload: JwtPayload = {
+      userId: user.id,
+      companyId: user.companyId,
+      role: user.role,
+      type,
+    };
 
-    const token = this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
-    );
-    const hashed = await bcrypt.hash(token, 12);
-    return { token, hashed };
+    return this.jwtService.sign(payload, {
+      expiresIn: Math.floor(ms(expiresIn as ms.StringValue) / 1000),
+    });
   }
 }

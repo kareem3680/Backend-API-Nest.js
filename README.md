@@ -15,10 +15,10 @@ Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**.
 
 The system currently has two roles:
 
-| Role          | Scope   | Description                                            |
-| ------------- | ------- | ------------------------------------------------------ |
-| `super-admin` | Global  | Manages the whole platform and all companies (tenants) |
-| `admin`       | Company | Manages users within their own company                 |
+| Role          | Scope  | Description                                            |
+| ------------- | ------ | ------------------------------------------------------ |
+| `super-admin` | Global | Manages the whole platform and all companies (tenants) |
+| `admin`       | Global | Manages regular users across all companies             |
 
 ---
 
@@ -26,10 +26,10 @@ The system currently has two roles:
 
 - The **Super Admin** is the only role allowed to create companies (Tenants).
 - When a company is created, all users are automatically linked to that company.
-- The `companyId` is automatically injected via the JWT token, so the client does not need to send it manually (except for `super-admin`).
-- Each `admin` can only manage users within their own company.
-- Activation and deactivation operations are available for both companies and users.
-- The `super-admin` role does not require `companyId` in its JWT token.
+- The `companyId` is automatically injected via the JWT token, so the client does not need to send it manually (except for global roles).
+- `super-admin` and `admin` are global roles: they have no `companyId` and are not limited to one company. Regular users (`user`) are always scoped to their own company.
+- Only `super-admin` can create admins, grant the `admin` role, or change, activate and deactivate `admin` and `super-admin` accounts. Nobody can change their own account through the admin dashboard.
+- Activation and deactivation operations are available for both companies and users. Deactivating a user (or their company) ends their open WebSocket connections.
 
 ---
 
@@ -37,15 +37,17 @@ The system currently has two roles:
 
 Endpoints that return lists support the following query features:
 
-| Feature         | Description                  | Example                             |
-| --------------- | ---------------------------- | ----------------------------------- |
-| Pagination      | Split results into pages     | `?page=1&limit=10`                  |
-| Sorting         | Sort results by a field      | `?sort=-createdAt` or `?sort=jobId` |
-| Field Selection | Return only specific fields  | `?fields=name,phone`                |
-| Filtering       | Filter by exact match        | `?active=true`                      |
-| Range Filtering | Filter by numeric ranges     | `?jobId[gte]=120&jobId[lte]=200`    |
-| Date Range      | Filter by date interval      | `?from=2025-01-01&to=2025-12-31`    |
-| Search          | Text search in string fields | `?keyword=john`                     |
+| Feature         | Description                  | Example                                            |
+| --------------- | ---------------------------- | -------------------------------------------------- |
+| Pagination      | Split results into pages     | `?page=1&limit=10`                                 |
+| Sorting         | Sort results by a field      | `?sort=-createdAt` or `?sort=jobId`                |
+| Field Selection | Return only specific fields  | `?fields=name,phone`                               |
+| Filtering       | Filter by exact match        | `?active=true`                                     |
+| Range Filtering | Filter by numeric ranges     | `?filters[jobId][gte]=120&filters[jobId][lte]=200` |
+| Date Range      | Filter by date interval      | `?from=2025-01-01&to=2025-12-31`                   |
+| Search          | Text search in string fields | `?keyword=john`                                    |
+
+Sorting, field selection and filtering accept only the entity's own fields (camelCase or snake_case names). Unknown fields, and secret fields such as passwords, tokens and reset codes, are rejected with `400`. `limit` is capped at 100.
 
 ---
 
@@ -84,6 +86,13 @@ Endpoints that return lists support the following query features:
 }
 ```
 
+## Tokens and Sessions
+
+- Log-in returns an `accessToken` (`JWT_ACCESS_EXPIRE`, default 15m) and a `refreshToken` (`JWT_REFRESH_EXPIRE`, default 30d). Each token carries its type: only access tokens are accepted as `Authorization: Bearer` tokens and for WebSocket connections, and only refresh tokens are accepted by `/auth/refresh`.
+- Only the latest refresh token of a user is valid. Log-out, a password change and a password reset revoke it and close the user's WebSocket connections.
+- When an `fcmToken` is sent at log-in, that device token is removed from any other account, so push notifications follow the account currently signed in on the device.
+- Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required: the app refuses to start without it.
+
 ---
 
 # Forget Password Module (OTP)
@@ -94,6 +103,29 @@ Endpoints that return lists support the following query features:
 | `/api/v1/forget-password/resend-reset-code` | POST   | Resend reset code                 |
 | `/api/v1/forget-password/verify-reset-code` | POST   | Verify reset code                 |
 | `/api/v1/forget-password/reset-password`    | PUT    | Reset password after verification |
+
+- `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered. A code is sent only to existing accounts, at most once every 2 minutes and 5 times per hour.
+- The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires.
+- These endpoints are limited to 5 requests per minute per IP.
+
+## Verify Reset Code Request Example
+
+```json
+{
+  "email": "user@example.com",
+  "resetCode": "123456"
+}
+```
+
+## Reset Password Request Example
+
+```json
+{
+  "email": "user@example.com",
+  "newPassword": "NewPassword1",
+  "confirmNewPassword": "NewPassword1"
+}
+```
 
 ---
 
@@ -155,7 +187,7 @@ Only accessible by `super-admin`.
 
 # Admin Dashboard (Company Level)
 
-Accessible by `admin` (scoped to their own company) and `super-admin`.
+Accessible by `admin` and `super-admin` (both global). An `admin` can manage only regular users; see the rules under Multi-Tenant Isolation.
 
 | Endpoint                                      | Method | Description                          |
 | --------------------------------------------- | ------ | ------------------------------------ |
@@ -230,10 +262,10 @@ Accessible by `admin` (scoped to their own company) and `super-admin`.
 
 # Role-Based Access Control (RBAC)
 
-| Role          | Companies   | Users (Admin Dashboard)     | Notifications | Scope   |
-| ------------- | ----------- | --------------------------- | ------------- | ------- |
-| `super-admin` | Full Access | Full Access (all companies) | Full Access   | Global  |
-| `admin`       | No Access   | Full Access (own company)   | Full Access   | Company |
+| Role          | Companies   | Users (Admin Dashboard)       | Notifications | Scope  |
+| ------------- | ----------- | ----------------------------- | ------------- | ------ |
+| `super-admin` | Full Access | Full Access (all companies)   | Full Access   | Global |
+| `admin`       | No Access   | Regular users (all companies) | Full Access   | Global |
 
 ---
 
@@ -242,5 +274,26 @@ Accessible by `admin` (scoped to their own company) and `super-admin`.
 - JWT is used for authentication and automatically injects company context.
 - The client never sends `companyId` manually (except for `super-admin`, which must send it when creating company-specific resources).
 - Only `super-admin` can create, activate, deactivate, or hard-delete companies.
-- `admin` accounts manage users only within their own company.
+- `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.
+- WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
+
+---
+
+# Testing
+
+```bash
+npm test            # unit tests (Vitest)
+npm run test:e2e    # end-to-end tests against PostgreSQL and Redis
+```
+
+The e2e tests need a disposable PostgreSQL and Redis. They never read `.env`: with `NODE_ENV=test` the app ignores the env file, and `test/setup-e2e.ts` points it at local services (override with `E2E_DATABASE_URL` and `E2E_REDIS_URL`). Emails are captured in memory, and FCM and Observe stay disabled.
+
+```bash
+docker run -d --rm --name api-e2e-pg -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=e2e -p 127.0.0.1:55432:5432 postgres:17-alpine
+docker run -d --rm --name api-e2e-redis -p 127.0.0.1:56379:6379 redis:7-alpine
+npm run test:e2e
+docker stop api-e2e-pg api-e2e-redis
+```
+
+Never point the e2e tests at a shared or production database: the schema is synchronized on startup.

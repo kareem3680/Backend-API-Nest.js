@@ -17,6 +17,13 @@ import { isGlobalRole, GLOBAL_ROLES } from '../../../common/constants/index.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+
+export interface UserManagementRequester {
+  id: string;
+  role: string;
+  companyId: string | null | undefined;
+}
 
 @Injectable()
 export class UsersService {
@@ -27,6 +34,7 @@ export class UsersService {
     private emailService: EmailService,
     @InjectRepository(Company)
     private companyRepository: Repository<Company>,
+    private socketGateway: SocketGateway,
   ) {}
 
   async createUser(
@@ -139,22 +147,11 @@ export class UsersService {
     requesterRole: string,
     requesterCompanyId: string | null | undefined,
   ): Promise<UserResponseDto> {
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
-    }
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findScopedUser(
+      id,
+      requesterRole,
+      requesterCompanyId,
+    );
 
     this.logger.info('Fetched user', { id });
 
@@ -166,29 +163,19 @@ export class UsersService {
   async updateUserRole(
     id: string,
     updateUserDto: UpdateUserDto,
-    requesterRole: string,
-    requesterCompanyId: string | null | undefined,
+    requester: UserManagementRequester,
   ): Promise<UserResponseDto> {
     if (!updateUserDto.role) {
       throw new BadRequestException('Role is required');
     }
 
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
+    if (updateUserDto.role === 'admin' && requester.role !== 'super-admin') {
+      throw new ForbiddenException(
+        'Only super admin can assign the admin role',
+      );
     }
 
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findManageableUser(id, requester);
 
     user.role = updateUserDto.role;
     const updatedUser = await this.usersRepository.getRepository().save(user);
@@ -201,46 +188,44 @@ export class UsersService {
 
   async deactivateUser(
     id: string,
-    requesterRole: string,
-    requesterCompanyId: string | null | undefined,
+    requester: UserManagementRequester,
   ): Promise<void> {
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
-    }
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findManageableUser(id, requester);
 
     user.active = false;
     await this.usersRepository.getRepository().save(user);
+    this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('User deactivated', { id });
   }
 
   async activateUser(
     id: string,
+    requester: UserManagementRequester,
+  ): Promise<void> {
+    const user = await this.findManageableUser(id, requester);
+
+    user.active = true;
+    await this.usersRepository.getRepository().save(user);
+
+    this.logger.info('User activated', { id });
+  }
+
+  private async findScopedUser(
+    id: string,
     requesterRole: string,
     requesterCompanyId: string | null | undefined,
-  ): Promise<void> {
-    const isGlobal = isGlobalRole(requesterRole);
-
+  ): Promise<User> {
     let user: User | null;
-    if (isGlobal) {
+    if (isGlobalRole(requesterRole)) {
       user = await this.usersRepository.findOne(id);
     } else {
+      if (!requesterCompanyId) {
+        throw new ForbiddenException('Company context is missing');
+      }
       const whereCondition: FindOptionsWhere<User> = {
         id,
-        companyId: requesterCompanyId ?? undefined,
+        companyId: requesterCompanyId,
       };
       user = await this.usersRepository.findOneByCondition(whereCondition);
     }
@@ -249,9 +234,34 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    user.active = true;
-    await this.usersRepository.getRepository().save(user);
+    return user;
+  }
 
-    this.logger.info('User activated', { id });
+  private async findManageableUser(
+    id: string,
+    requester: UserManagementRequester,
+  ): Promise<User> {
+    if (id === requester.id) {
+      throw new ForbiddenException(
+        'You cannot change your own account from the admin dashboard',
+      );
+    }
+
+    const user = await this.findScopedUser(
+      id,
+      requester.role,
+      requester.companyId,
+    );
+
+    if (
+      requester.role !== 'super-admin' &&
+      (user.role === 'admin' || user.role === 'super-admin')
+    ) {
+      throw new ForbiddenException(
+        'Only super admin can manage admin accounts',
+      );
+    }
+
+    return user;
   }
 }

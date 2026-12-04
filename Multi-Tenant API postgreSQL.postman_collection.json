@@ -502,7 +502,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"resetCode\": \"\"\n}",
+              "raw": "{\n    \"email\": \"\",\n    \"resetCode\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

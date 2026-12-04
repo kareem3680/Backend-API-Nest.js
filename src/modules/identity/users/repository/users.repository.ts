@@ -77,6 +77,29 @@ export class UsersRepository extends BaseRepository<User> {
     });
   }
 
+  async assignFcmToken(userId: string, token: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await manager
+        .createQueryBuilder()
+        .update(User)
+        .set({ fcmTokens: () => '(fcm_tokens::jsonb - :token)::json' })
+        .where('id != :userId', { userId })
+        .andWhere('fcm_tokens::jsonb @> jsonb_build_array(:token::text)')
+        .setParameter('token', token)
+        .execute();
+
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (user && !user.fcmTokens.includes(token)) {
+        await manager.update(User, userId, {
+          fcmTokens: [...user.fcmTokens, token],
+        });
+      }
+    });
+  }
+
   async countByCompany(companyId: string): Promise<number> {
     return this.repository.count({ where: { companyId } });
   }

@@ -1,4 +1,5 @@
 import { ObjectLiteral, SelectQueryBuilder, Brackets } from 'typeorm';
+import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { BadRequestException } from '@nestjs/common';
 import {
   ApiFeaturesOptions,
@@ -23,6 +24,19 @@ export class ApiFeatures<T extends ObjectLiteral> {
     'populate',
     'filters',
   ];
+  private static readonly NON_QUERYABLE_FIELDS = new Set([
+    'password',
+    'refreshToken',
+    'refreshTokenExpires',
+    'passwordResetCode',
+    'passwordResetCodeExpiresAt',
+    'passwordResetCodeVerified',
+    'lastResetCodeSentAt',
+    'resetCodeRequests',
+    'fcmTokens',
+    'changedPasswordAt',
+  ]);
+  private static readonly MAX_LIMIT = 100;
   private readonly validOperators: string[] = [
     'gte',
     'gt',
@@ -48,8 +62,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
     query: Record<string, unknown>,
     searchFields: string[] = [],
   ): ApiFeatures<T> {
-    const page = query.page ? parseInt(query.page as string, 10) : 1;
-    const limit = query.limit ? parseInt(query.limit as string, 10) : 10;
+    const page = ApiFeatures.toPositiveInt(query.page) ?? 1;
+    const requestedLimit = ApiFeatures.toPositiveInt(query.limit) ?? 10;
+    const limit = Math.min(requestedLimit, ApiFeatures.MAX_LIMIT);
     const sort = query.sort as string;
     const fields = query.fields as string;
     const keyword = query.keyword as string;
@@ -112,11 +127,43 @@ export class ApiFeatures<T extends ObjectLiteral> {
     });
   }
 
+  private static toPositiveInt(value: unknown): number | undefined {
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      return undefined;
+    }
+    const parsed = parseInt(String(value), 10);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+  }
+
   private toSnakeCase(str: string): string {
     if (str.includes('_')) {
       return str;
     }
     return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  }
+
+  private resolveColumn(field: string): ColumnMetadata {
+    const prefix = `${this.entityAlias}.`;
+    const name = field.startsWith(prefix) ? field.slice(prefix.length) : field;
+    const column =
+      this.queryBuilder.expressionMap.mainAlias?.metadata.columns.find(
+        (candidate) =>
+          candidate.propertyName === name || candidate.databaseName === name,
+      );
+
+    if (
+      !column ||
+      !column.isSelect ||
+      ApiFeatures.NON_QUERYABLE_FIELDS.has(column.propertyName)
+    ) {
+      throw new BadRequestException(`Invalid field: ${field}`);
+    }
+
+    return column;
+  }
+
+  private columnPath(field: string): string {
+    return `${this.entityAlias}.${this.resolveColumn(field).propertyPath}`;
   }
 
   private parseValue(value: unknown): string | number | boolean {
@@ -191,14 +238,12 @@ export class ApiFeatures<T extends ObjectLiteral> {
 
     Object.entries(filterFields).forEach(([field, value]) => {
       if (value !== undefined && value !== null) {
-        let snakeField = this.toSnakeCase(field);
-        if (!snakeField.includes('.')) {
-          snakeField = `${this.entityAlias}.${snakeField}`;
-        }
-        const parsedValue = this.parseValue(value);
-        this.queryBuilder.andWhere(`${snakeField} = :${field}`, {
-          [field]: parsedValue,
-        });
+        const column = this.resolveColumn(field);
+        const paramKey = `filter_${column.propertyName}`;
+        this.queryBuilder.andWhere(
+          `${this.entityAlias}.${column.propertyPath} = :${paramKey}`,
+          { [paramKey]: this.parseValue(value) },
+        );
       }
     });
 
@@ -206,11 +251,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
   }
 
   private applyOperator(field: string, operator: string, value: unknown): void {
-    const paramKey = `${field}_${operator}`;
-    let snakeField = this.toSnakeCase(field);
-    if (!snakeField.includes('.')) {
-      snakeField = `${this.entityAlias}.${snakeField}`;
-    }
+    const column = this.resolveColumn(field);
+    const paramKey = `${column.propertyName}_${operator}`;
+    const snakeField = `${this.entityAlias}.${column.propertyPath}`;
     const parsedValue = this.parseValue(value);
 
     switch (operator) {
@@ -292,11 +335,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
           const trimmed = field.trim();
           if (!trimmed) return null;
           const isDesc = trimmed.startsWith('-');
-          let fieldName = isDesc ? trimmed.substring(1) : trimmed;
-          fieldName = this.toSnakeCase(fieldName);
-          if (!fieldName.includes('.')) {
-            fieldName = `${this.entityAlias}.${fieldName}`;
-          }
+          const fieldName = this.columnPath(
+            isDesc ? trimmed.substring(1) : trimmed,
+          );
           return { fieldName, isDesc };
         })
         .filter(
@@ -319,10 +360,10 @@ export class ApiFeatures<T extends ObjectLiteral> {
           );
         }
       } else {
-        this.queryBuilder.orderBy(`${this.entityAlias}.${defaultSort}`, 'DESC');
+        this.queryBuilder.orderBy(this.columnPath(defaultSort), 'DESC');
       }
     } else {
-      this.queryBuilder.orderBy(`${this.entityAlias}.${defaultSort}`, 'DESC');
+      this.queryBuilder.orderBy(this.columnPath(defaultSort), 'DESC');
     }
     return this;
   }
@@ -338,9 +379,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
         fields.unshift('id');
       }
 
-      const selectedFields = fields.map(
-        (f) => `${this.entityAlias}.${this.toSnakeCase(f)}`,
-      );
+      const selectedFields = [
+        ...new Set(fields.map((f) => this.columnPath(f))),
+      ];
       this.queryBuilder.select(selectedFields);
     }
     return this;
@@ -348,11 +389,16 @@ export class ApiFeatures<T extends ObjectLiteral> {
 
   populate(): this {
     if (this.queryString.populate && this.queryString.populate.length > 0) {
+      const relations =
+        this.queryBuilder.expressionMap.mainAlias?.metadata.relations ?? [];
       this.queryString.populate.forEach((relation) => {
-        const snakeRelation = this.toSnakeCase(relation);
+        const name = relation.trim();
+        if (!relations.some((r) => r.propertyName === name)) {
+          throw new BadRequestException(`Invalid relation: ${relation}`);
+        }
         this.queryBuilder.leftJoinAndSelect(
-          `${this.entityAlias}.${snakeRelation}`,
-          snakeRelation,
+          `${this.entityAlias}.${name}`,
+          name,
         );
       });
     }
