@@ -13,7 +13,6 @@ import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js
 import { DatabaseModule } from './shared/database/database.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
 import { EmailModule } from './shared/email/email.module.js';
-import { QueueModule } from './shared/queue/queue.module.js';
 import { SocketModule } from './shared/socket/socket.module.js';
 import { FcmModule } from './shared/fcm/fcm.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
@@ -64,7 +63,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DatabaseModule,
     CacheModule,
     EmailModule,
-    QueueModule,
     SocketModule,
     FcmModule,
     IdentityModule,

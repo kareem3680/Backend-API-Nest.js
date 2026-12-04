@@ -1,9 +1,0 @@
-import { Module, Global } from '@nestjs/common';
-import { TenantService } from './tenant.service.js';
-
-@Global()
-@Module({
-  providers: [TenantService],
-  exports: [TenantService],
-})
-export class TenantModule {}
