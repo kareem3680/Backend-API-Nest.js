@@ -96,6 +96,7 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 - Refresh tokens are stored hashed in the `refresh_tokens` table. Tokens issued before the move to `@nestjs/authentication` are not accepted: users sign in again once after that deploy.
 - A WebSocket connection is authenticated when it opens and again on every message, so a client must reconnect with a fresh access token once its token expires. A refused message gets an `exception` event (`{ status: 'error', message }`) instead of its reply.
 - When an `fcmToken` is sent at log-in, that device token is removed from any other account, so push notifications follow the account currently signed in on the device.
+- Passwords are hashed with scrypt (`PasswordHasher` from `@nestjs/authentication`). Accounts created before the switch keep their bcrypt hash until their next successful log-in, which replaces it with a scrypt hash. Log-in takes the same time whether or not the email exists.
 - Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required: the app refuses to start without it.
 
 ---

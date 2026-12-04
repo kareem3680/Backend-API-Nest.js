@@ -1,5 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Repository } from 'typeorm';
+import { PasswordHasher } from '@nestjs/authentication';
 import { PasswordService } from './password.service.js';
 import { User } from '../entities/user.entity.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -65,6 +66,7 @@ describe('PasswordService reset flow', () => {
       cacheService as unknown as CacheService,
       { disconnectUser: vi.fn() } as unknown as SocketGateway,
       authService as unknown as AuthService,
+      new PasswordHasher({ logN: 10 }),
     );
   });
 
@@ -180,5 +182,6 @@ describe('PasswordService reset flow', () => {
     expect(user.passwordResetCode).toBeNull();
     expect(user.passwordResetCodeVerified).toBeNull();
     expect(user.changedPasswordAt).toBeInstanceOf(Date);
+    expect(user.password).toMatch(/^\$scrypt\$/);
   });
 });

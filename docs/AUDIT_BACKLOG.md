@@ -1,6 +1,6 @@
 # Audit Backlog
 
-Open findings from the production audit, to be handled in later stages. Stages A, B and C, and steps D1, D2 and the D-03 fix of Stage D, are done on branch `audit/stages-a-b`.
+Open findings from the production audit, to be handled in later stages. Stages A, B and C, and steps D1 to D3 of Stage D (with the D-03 fix), are done on branch `audit/stages-a-b`.
 
 ## Found in Stage C
 
@@ -18,6 +18,7 @@ Open findings from the production audit, to be handled in later stages. Stages A
 | D-01 | Low      | `refresh_tokens.user_id` has no foreign key (the store contract uses arbitrary ids), so tokens of deleted users stay until their family expires.                                                                                                                                                                                                                                                                                                                                          | Resolved in D2: deactivating a user or a company revokes their refresh tokens, and deleting a company deletes its users' refresh tokens in the same transaction.                                                                                                                                                |
 | D-02 | Low      | `users.refresh_token` and `users.refresh_token_expires` are no longer read or written: refresh tokens live in `refresh_tokens`.                                                                                                                                                                                                                                                                                                                                                           | Contract step: drop both columns in a later migration.                                                                                                                                                                                                                                                          |
 | D-03 | Medium   | The global `ThrottlerGuard` (an `APP_GUARD` since before the audit) also runs on WebSocket messages and treats them as HTTP: a `ping` without a payload fails with `Cannot read properties of undefined (reading 'header')` and gets no `pong`. Messages with a payload were not tested; for them the guard would track the socket by `req.ip`, which a socket does not have. The throttler README says its guard cannot be an `APP_GUARD` for WebSockets. Found by a new e2e test in D2. | Resolved: the global throttler, logging and response interceptors now skip socket traffic, and the exception filter hands socket errors to Nest's `BaseWsExceptionFilter` (the gateway keeps its own `SocketRateLimiter`). The same HTTP-only assumption also broke the interceptors and the filter on sockets. |
+| D-04 | Low      | Accounts that have not logged in since D3 still hold bcrypt hashes (cost 8), so `bcryptjs` stays a dependency to verify them.                                                                                                                                                                                                                                                                                                                                                             | B-L4 resolved in D3: new and changed passwords use scrypt, and a bcrypt hash is replaced at the next successful log-in. Contract step: once no `$2` hashes remain, remove the bcrypt path and `bcryptjs` (accounts left over would then need a password reset).                                                 |
 
 ## Logged for Stage G
 
@@ -36,7 +37,6 @@ Open findings from the production audit, to be handled in later stages. Stages A
 | B-L1 | Low      | Missing `ParseUUIDPipe` on `GET /companies/:companyId/users`.                                                                                                                                |
 | B-L2 | Low      | Profile `name` allows 32 characters but the column holds 30.                                                                                                                                 |
 | B-L3 | Low      | `toRole` values in notifications are not validated against the known roles.                                                                                                                  |
-| B-L4 | Low      | bcrypt cost factor is 8. Planned for D3 (move to the scrypt `PasswordHasher`).                                                                                                               |
 
 ## Planned stages
 

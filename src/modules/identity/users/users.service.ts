@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
-import { TokenService } from '@nestjs/authentication';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { UsersRepository } from './repository/users.repository.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -37,6 +37,7 @@ export class UsersService {
     private companyRepository: Repository<Company>,
     private socketGateway: SocketGateway,
     private tokenService: TokenService,
+    private passwordHasher: PasswordHasher,
   ) {}
 
   async createUser(
@@ -105,7 +106,7 @@ export class UsersService {
       ...rest,
       role,
       companyId: companyIdToUse,
-      password,
+      password: await this.passwordHasher.hash(password),
     };
 
     const newUser = await this.usersRepository.createUserWithJobId(userData);

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { io, Socket } from 'socket.io-client';
+import * as bcrypt from 'bcryptjs';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
@@ -263,6 +264,50 @@ describe('Security and isolation (e2e)', () => {
 
       tokens[userA1.id] = await tokensFor(ctx, a1);
       tokens[userB1.id] = await tokensFor(ctx, b1);
+    });
+  });
+
+  describe('password storage', () => {
+    it('moves a legacy bcrypt hash to scrypt at sign-in', async () => {
+      const legacy = await createUser(ctx, 'legacy', 'user', companyA.id);
+      const users = ctx.dataSource.getRepository(User);
+      await users.update(legacy.id, {
+        password: await bcrypt.hash('Passw0rd', 8),
+      });
+      const storedHash = async () =>
+        (
+          await users.findOneOrFail({
+            where: { id: legacy.id },
+            select: { id: true, password: true },
+          })
+        ).password;
+      const login = (password: string) =>
+        request(ctx.app.getHttpServer())
+          .post(api('/auth/log-in'))
+          .send({ email: legacy.email, password });
+
+      await login('wrong-1').expect(401);
+      expect(await storedHash()).toMatch(/^\$2[aby]\$/);
+
+      await login('Passw0rd').expect(201);
+      expect(await storedHash()).toMatch(/^\$scrypt\$/);
+      await login('Passw0rd').expect(201);
+    });
+
+    it('refuses to store a plaintext password', async () => {
+      const users = ctx.dataSource.getRepository(User);
+
+      await expect(
+        users.save(
+          users.create({
+            name: 'plain',
+            email: `plain-${Date.now()}@user.test`,
+            password: 'Passw0rd',
+            role: 'user',
+            companyId: companyA.id,
+          }),
+        ),
+      ).rejects.toThrow(/must be hashed/);
     });
   });
 

@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AppModule } from './app.module.js';
 import { DataSource } from 'typeorm';
 import { User } from './modules/identity/entities/user.entity.js';
@@ -24,7 +25,7 @@ async function seed(): Promise<void> {
     const superAdmin = userRepository.create({
       name: config.superAdminName,
       email: config.superAdminEmail,
-      password: config.superAdminPassword,
+      password: await app.get(PasswordHasher).hash(config.superAdminPassword),
       role: 'super-admin',
       active: true,
     });

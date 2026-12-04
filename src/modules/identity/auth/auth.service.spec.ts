@@ -1,9 +1,11 @@
 import {
   AuthenticationError,
   AuthenticationStorage,
+  PasswordHasher,
   RefreshTokenError,
   TokenService,
 } from '@nestjs/authentication';
+import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
 import { SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
@@ -18,8 +20,11 @@ describe('AuthService tokens', () => {
   let usersRepository: {
     findOne: ReturnType<typeof vi.fn>;
     findWithCompany: ReturnType<typeof vi.fn>;
+    findByEmailWithPassword: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
+  let storedHashes: Map<string, string>;
+  const hasher = new PasswordHasher({ logN: 11 });
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
   let service: AuthService;
 
@@ -35,8 +40,20 @@ describe('AuthService tokens', () => {
     usersRepository = {
       findOne: vi.fn().mockImplementation(() => Promise.resolve(user)),
       findWithCompany: vi.fn().mockImplementation(() => Promise.resolve(user)),
+      findByEmailWithPassword: vi.fn((email: string) =>
+        Promise.resolve(email === 'a@example.com' ? user : null),
+      ),
       update: vi.fn().mockResolvedValue(undefined),
     };
+    storedHashes = new Map();
+    Object.assign(usersRepository, {
+      getRepository: () => ({
+        update: (id: string, { password }: { password: string }) => {
+          storedHashes.set(id, password);
+          return Promise.resolve();
+        },
+      }),
+    });
     socketGateway = { disconnectUser: vi.fn() };
     const tokenService = new TokenService(new AuthenticationStorage(), {
       accessToken: { key, ttl: '15m' },
@@ -48,7 +65,58 @@ describe('AuthService tokens', () => {
       tokenService,
       {} as EmailService,
       socketGateway as unknown as SocketGateway,
+      hasher,
     );
+  });
+
+  describe('passwords', () => {
+    it('signs in with a scrypt hash without rewriting it', async () => {
+      user.password = await hasher.hash('Secret123');
+
+      await expect(
+        service.validateUser('a@example.com', 'Secret123'),
+      ).resolves.toBe(user);
+      expect(storedHashes.size).toBe(0);
+    });
+
+    it('replaces a legacy bcrypt hash with scrypt on sign-in', async () => {
+      user.password = await bcrypt.hash('Secret123', 8);
+
+      await expect(
+        service.validateUser('a@example.com', 'Secret123'),
+      ).resolves.toBe(user);
+
+      const rehashed = storedHashes.get('user-1')!;
+      expect(rehashed).toMatch(/^\$scrypt\$/);
+      await expect(hasher.verify('Secret123', rehashed)).resolves.toBe(true);
+    });
+
+    it('keeps a legacy hash when the password is wrong', async () => {
+      user.password = await bcrypt.hash('Secret123', 8);
+
+      await expect(
+        service.validateUser('a@example.com', 'wrong'),
+      ).resolves.toBeNull();
+      expect(storedHashes.size).toBe(0);
+    });
+
+    it('upgrades a scrypt hash made with weaker parameters', async () => {
+      user.password = await new PasswordHasher({ logN: 10 }).hash('Secret123');
+
+      await service.validateUser('a@example.com', 'Secret123');
+
+      expect(hasher.needsRehash(storedHashes.get('user-1')!)).toBe(false);
+    });
+
+    it('runs a hash check for an unknown email too', async () => {
+      const verify = vi.spyOn(hasher, 'verify');
+
+      await expect(
+        service.validateUser('nobody@example.com', 'Secret123'),
+      ).resolves.toBeNull();
+      expect(verify).toHaveBeenCalledWith('Secret123', undefined);
+      verify.mockRestore();
+    });
   });
 
   it('rotates the refresh token', async () => {

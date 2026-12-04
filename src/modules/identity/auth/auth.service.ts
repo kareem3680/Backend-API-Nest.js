@@ -4,7 +4,12 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
-import { AuthenticationError, TokenService } from '@nestjs/authentication';
+import {
+  AuthenticationError,
+  PasswordHasher,
+  TokenService,
+} from '@nestjs/authentication';
+import * as bcrypt from 'bcryptjs';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
@@ -14,6 +19,7 @@ import { EmailService } from '../../../shared/email/email.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
+import { isLegacyBcryptHash } from '../../../common/utils/password-hash.util.js';
 import {
   SESSION_ERRORS,
   getSessionError,
@@ -35,17 +41,14 @@ export class AuthService {
     private tokenService: TokenService,
     private emailService: EmailService,
     private socketGateway: SocketGateway,
+    private passwordHasher: PasswordHasher,
   ) {}
 
   async validateUser(email: string, password: string): Promise<User | null> {
     const user = await this.usersRepository.findByEmailWithPassword(email);
 
-    if (!user) {
-      return null;
-    }
-
-    const isPasswordValid = await user.comparePassword(password);
-    if (!isPasswordValid) {
+    const isPasswordValid = await this.verifyPassword(user, password);
+    if (!user || !isPasswordValid) {
       return null;
     }
 
@@ -58,6 +61,32 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  /**
+   * Checks a password in the same time whether or not the user exists, and
+   * replaces a legacy bcrypt or outdated scrypt hash once the password is known.
+   */
+  async verifyPassword(user: User | null, password: string): Promise<boolean> {
+    const stored = user?.password;
+
+    if (!user || !stored || !isLegacyBcryptHash(stored)) {
+      const valid = await this.passwordHasher.verify(password, stored);
+      if (valid && user && this.passwordHasher.needsRehash(stored!)) {
+        await this.storePasswordHash(user, password);
+      }
+      return valid;
+    }
+
+    // bcrypt at cost 8 is far cheaper than scrypt: the dummy check keeps the timing of an unknown email.
+    const [valid] = await Promise.all([
+      bcrypt.compare(password, stored),
+      this.passwordHasher.verify(password, undefined),
+    ]);
+    if (valid) {
+      await this.storePasswordHash(user, password);
+    }
+    return valid;
   }
 
   async signup(signupDto: SignupDto): Promise<AuthResponseDto> {
@@ -77,6 +106,7 @@ export class AuthService {
     const { ...userData } = signupDto;
     const user = await this.usersRepository.createUserWithJobId({
       ...userData,
+      password: await this.passwordHasher.hash(signupDto.password),
       role: 'user',
     });
 
@@ -175,6 +205,14 @@ export class AuthService {
     this.logger.info('User logged out successfully', { userId });
 
     return { message: 'Logged out successfully' };
+  }
+
+  private async storePasswordHash(user: User, password: string): Promise<void> {
+    const hash = await this.passwordHasher.hash(password);
+    await this.usersRepository
+      .getRepository()
+      .update(user.id, { password: hash });
+    user.password = hash;
   }
 
   issueTokens(user: User): Promise<IssuedTokens> {

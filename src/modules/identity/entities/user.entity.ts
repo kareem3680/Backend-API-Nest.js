@@ -11,9 +11,9 @@ import {
   Index,
   Unique,
 } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
 import { Company } from './company.entity.js';
 import * as constants from '../../../common/constants/index.js';
+import { isPasswordHash } from '../../../common/utils/password-hash.util.js';
 
 @Entity('users')
 @Unique(['companyId', 'jobId'])
@@ -120,13 +120,11 @@ export class User {
 
   @BeforeInsert()
   @BeforeUpdate()
-  async hashPassword(): Promise<void> {
-    if (this.password && this.password.length > 0) {
-      this.password = await bcrypt.hash(this.password, 8);
+  assertPasswordHashed(): void {
+    if (this.password !== undefined && !isPasswordHash(this.password)) {
+      throw new Error(
+        'Passwords must be hashed with PasswordHasher before they are stored',
+      );
     }
-  }
-
-  comparePassword(candidatePassword: string): Promise<boolean> {
-    return bcrypt.compare(candidatePassword, this.password);
   }
 }

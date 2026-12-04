@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DataSource } from 'typeorm';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { EmailService } from '../src/shared/email/email.service.js';
@@ -32,6 +33,8 @@ export async function createE2eApp(): Promise<E2eContext> {
         return Promise.resolve(true);
       },
     })
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 }))
     .compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();
@@ -82,7 +85,7 @@ export async function createUser(
     repo.create({
       name: label,
       email: `${label}-${runId}@user.test`,
-      password: 'Passw0rd',
+      password: await ctx.app.get(PasswordHasher).hash('Passw0rd'),
       role,
       companyId,
       active: true,

@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { PasswordHasher } from '@nestjs/authentication';
 import { Repository } from 'typeorm';
 import { randomInt } from 'crypto';
 import { User } from '../entities/user.entity.js';
@@ -35,6 +36,7 @@ export class PasswordService {
     private cacheService: CacheService,
     private socketGateway: SocketGateway,
     private authService: AuthService,
+    private passwordHasher: PasswordHasher,
   ) {}
 
   async sendResetCode(email: string): Promise<void> {
@@ -116,7 +118,7 @@ export class PasswordService {
       throw new BadRequestException('Reset code is not verified');
     }
 
-    user.password = newPassword;
+    user.password = await this.passwordHasher.hash(newPassword);
     user.changedPasswordAt = new Date();
     this.clearResetCode(user);
     await this.userRepository.save(user);
@@ -161,12 +163,15 @@ export class PasswordService {
       throw new NotFoundException('User not found');
     }
 
-    const isMatch = await user.comparePassword(currentPassword);
+    const isMatch = await this.authService.verifyPassword(
+      user,
+      currentPassword,
+    );
     if (!isMatch) {
       throw new UnauthorizedException('Current password is invalid');
     }
 
-    user.password = newPassword;
+    user.password = await this.passwordHasher.hash(newPassword);
     user.changedPasswordAt = new Date();
     await this.userRepository.save(user);
 

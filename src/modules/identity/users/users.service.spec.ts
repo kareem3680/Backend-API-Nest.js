@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { TokenService } from '@nestjs/authentication';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { Repository } from 'typeorm';
 import { UsersService, UserManagementRequester } from './users.service.js';
 import { UsersRepository } from './repository/users.repository.js';
@@ -52,6 +52,7 @@ describe('UsersService account management rules', () => {
       {} as Repository<Company>,
       socketGateway as unknown as SocketGateway,
       tokenService as unknown as TokenService,
+      new PasswordHasher({ logN: 10 }),
     );
   });
 
