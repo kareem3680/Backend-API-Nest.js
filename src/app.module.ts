@@ -3,8 +3,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
-import { RolesGuard } from './common/guards/roles.guard.js';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { jwtConfig } from './config/jwt.config.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
@@ -30,6 +30,17 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       load: [configuration],
       envFilePath: '.env',
       ignoreEnvFile: process.env.NODE_ENV === 'test',
+    }),
+    AuthenticationModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const config = jwtConfig(configService);
+        return {
+          accessToken: { key: config.secret, ttl: config.accessExpiresIn },
+          refreshToken: { ttl: config.refreshExpiresIn },
+        };
+      },
     }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
@@ -67,14 +78,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: JwtAuthGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
     },
     {
       provide: APP_FILTER,

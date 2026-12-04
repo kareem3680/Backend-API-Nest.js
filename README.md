@@ -26,7 +26,7 @@ The system currently has two roles:
 
 - The **Super Admin** is the only role allowed to create companies (Tenants).
 - When a company is created, all users are automatically linked to that company.
-- The `companyId` is automatically injected via the JWT token, so the client does not need to send it manually (except for global roles).
+- The `companyId` is taken from the signed-in user, so the client does not need to send it manually (except for global roles).
 - `super-admin` and `admin` are global roles: they have no `companyId` and are not limited to one company. Regular users (`user`) are always scoped to their own company.
 - Only `super-admin` can create admins, grant the `admin` role, or change, activate and deactivate `admin` and `super-admin` accounts. Nobody can change their own account through the admin dashboard.
 - Activation and deactivation operations are available for both companies and users. Deactivating a user (or their company) ends their open WebSocket connections.
@@ -89,8 +89,12 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 
 ## Tokens and Sessions
 
-- Log-in returns an `accessToken` (`JWT_ACCESS_EXPIRE`, default 15m) and a `refreshToken` (`JWT_REFRESH_EXPIRE`, default 30d). Each token carries its type: only access tokens are accepted as `Authorization: Bearer` tokens and for WebSocket connections, and only refresh tokens are accepted by `/auth/refresh`.
-- Only the latest refresh token of a user is valid. Log-out, a password change and a password reset revoke it and close the user's WebSocket connections.
+- Authentication uses `@nestjs/authentication`. Log-in returns a JWT `accessToken` (`JWT_ACCESS_EXPIRE`, default 15m) and an opaque `refreshToken` (`JWT_REFRESH_EXPIRE`, default 30d). Only access tokens are accepted as `Authorization: Bearer` tokens and for WebSocket connections; only refresh tokens are accepted by `/auth/refresh`.
+- Every request loads the user from the database: a deactivated user, a member of a suspended company, or a token issued before the last password change is refused at once.
+- `/auth/refresh` rotates the refresh token: it returns `{ accessToken, refreshToken, expiresIn }`, and the client must keep the new `refreshToken`. Each refresh token works once; presenting a used one again is treated as theft and ends that sign-in, so the client has to log in again.
+- Each log-in is its own session, so a user can be signed in on several devices. Log-out ends every session of the user on all devices; a password change, a password reset, and deactivating the user or their company do the same. All of them also close the user's WebSocket connections.
+- Refresh tokens are stored hashed in the `refresh_tokens` table. Tokens issued before the move to `@nestjs/authentication` are not accepted: users sign in again once after that deploy.
+- A WebSocket connection is authenticated when it opens and again on every message, so a client must reconnect with a fresh access token once its token expires.
 - When an `fcmToken` is sent at log-in, that device token is removed from any other account, so push notifications follow the account currently signed in on the device.
 - Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required: the app refuses to start without it.
 
@@ -274,7 +278,7 @@ Read state is tracked per recipient: when one user reads a notification, it stay
 
 # Notes
 
-- JWT is used for authentication and automatically injects company context.
+- The access token identifies the user; the company context comes from the user's record, loaded on every request.
 - The client never sends `companyId` manually (except for `super-admin`, which must send it when creating company-specific resources).
 - Only `super-admin` can create, activate, deactivate, or hard-delete companies.
 - `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.

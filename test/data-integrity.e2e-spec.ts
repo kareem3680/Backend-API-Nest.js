@@ -3,6 +3,7 @@ import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
 import { NotificationRead } from '../src/modules/notifications/entities/notification-read.entity.js';
+import { RefreshToken } from '../src/modules/identity/entities/refresh-token.entity.js';
 import {
   createCompany,
   createE2eApp,
@@ -227,6 +228,11 @@ describe('Data integrity (e2e)', () => {
       await toggle('activate');
 
       await request(server())
+        .post(api('/auth/refresh'))
+        .send({ refreshToken: tokens[member.id].refreshToken })
+        .expect(401);
+
+      await request(server())
         .post(api('/auth/log-in'))
         .send({ email: member.email, password: 'Passw0rd' })
         .expect(201);
@@ -307,6 +313,11 @@ describe('Data integrity (e2e)', () => {
         await dataSource
           .getRepository(NotificationRead)
           .countBy({ notificationId: notification.id }),
+      ).toBe(0);
+      expect(
+        await dataSource
+          .getRepository(RefreshToken)
+          .countBy({ userId: member.id }),
       ).toBe(0);
     });
   });

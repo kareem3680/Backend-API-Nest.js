@@ -1,21 +1,23 @@
-import { UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import {
+  AuthenticationError,
+  AuthenticationStorage,
+  RefreshTokenError,
+  TokenService,
+} from '@nestjs/authentication';
 import { AuthService } from './auth.service.js';
+import { SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { EmailService } from '../../../shared/email/email.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
-import { sha256Hex } from '../../../common/utils/token-hash.util.js';
 
 describe('AuthService tokens', () => {
-  const secret = 'test-secret-that-is-at-least-32-bytes-long';
+  const key = 'test-secret-that-is-at-least-32-bytes-long';
   let user: User;
   let usersRepository: {
     findOne: ReturnType<typeof vi.fn>;
     findWithCompany: ReturnType<typeof vi.fn>;
-    updateRefreshToken: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
@@ -29,47 +31,44 @@ describe('AuthService tokens', () => {
       company: Object.assign(new Company(), { id: 'company-a', active: true }),
       active: true,
       fcmTokens: [],
-      refreshToken: null,
-      refreshTokenExpires: null,
     });
     usersRepository = {
       findOne: vi.fn().mockImplementation(() => Promise.resolve(user)),
       findWithCompany: vi.fn().mockImplementation(() => Promise.resolve(user)),
-      updateRefreshToken: vi
-        .fn()
-        .mockImplementation((_id: string, hash: string, expires: Date) => {
-          user.refreshToken = hash;
-          user.refreshTokenExpires = expires;
-          return Promise.resolve();
-        }),
       update: vi.fn().mockResolvedValue(undefined),
     };
     socketGateway = { disconnectUser: vi.fn() };
-    const config = new ConfigService({ JWT_SECRET: secret });
+    const tokenService = new TokenService(new AuthenticationStorage(), {
+      accessToken: { key, ttl: '15m' },
+      refreshToken: { ttl: '30d' },
+    });
 
     service = new AuthService(
       usersRepository as unknown as UsersRepository,
-      new JwtService({ secret }),
+      tokenService,
       {} as EmailService,
-      config,
       socketGateway as unknown as SocketGateway,
     );
   });
 
-  it('stores only a SHA-256 hash of the refresh token', async () => {
+  it('rotates the refresh token', async () => {
     const tokens = await service.issueTokens(user);
 
-    expect(user.refreshToken).toBe(sha256Hex(tokens.refreshToken));
-    expect(user.refreshTokenExpires!.getTime()).toBeGreaterThan(Date.now());
+    const next = await service.refreshToken(tokens.refreshToken);
+
+    expect(next.accessToken).toEqual(expect.any(String));
+    expect(next.refreshToken).not.toBe(tokens.refreshToken);
   });
 
-  it('issues a new access token for a valid refresh token', async () => {
+  it('ends the whole sign-in when a spent refresh token is reused', async () => {
     const tokens = await service.issueTokens(user);
+    const next = await service.refreshToken(tokens.refreshToken);
 
-    const result = await service.refreshToken(tokens.refreshToken);
-
-    expect(new JwtService({ secret }).verify(result.accessToken)).toMatchObject(
-      { userId: 'user-1', type: 'access' },
+    await expect(service.refreshToken(tokens.refreshToken)).rejects.toThrow(
+      RefreshTokenError,
+    );
+    await expect(service.refreshToken(next.refreshToken)).rejects.toThrow(
+      RefreshTokenError,
     );
   });
 
@@ -77,37 +76,58 @@ describe('AuthService tokens', () => {
     const tokens = await service.issueTokens(user);
 
     await expect(service.refreshToken(tokens.accessToken)).rejects.toThrow(
-      UnauthorizedException,
+      RefreshTokenError,
     );
   });
 
-  it('rejects a refresh token that is no longer the stored one', async () => {
-    const first = await service.issueTokens(user);
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-    await service.issueTokens(user);
-
-    await expect(service.refreshToken(first.refreshToken)).rejects.toThrow(
-      UnauthorizedException,
-    );
-  });
-
-  it('rejects a refresh token past its stored expiry', async () => {
+  it('refuses to refresh for a deactivated user without spending the token', async () => {
     const tokens = await service.issueTokens(user);
-    user.refreshTokenExpires = new Date(Date.now() - 1000);
+    user.active = false;
 
     await expect(service.refreshToken(tokens.refreshToken)).rejects.toThrow(
-      UnauthorizedException,
+      new AuthenticationError(SESSION_ERRORS.DEACTIVATED),
+    );
+
+    user.active = true;
+    await expect(
+      service.refreshToken(tokens.refreshToken),
+    ).resolves.toMatchObject({ refreshToken: expect.any(String) as string });
+  });
+
+  it('refuses to refresh for a member of a suspended company', async () => {
+    const tokens = await service.issueTokens(user);
+    user.company!.active = false;
+
+    await expect(service.refreshToken(tokens.refreshToken)).rejects.toThrow(
+      SESSION_ERRORS.COMPANY_SUSPENDED,
     );
   });
 
-  it('revokes the refresh token and closes sockets on logout', async () => {
+  it('revokes every refresh token and closes sockets on logout', async () => {
+    const phone = await service.issueTokens(user);
+    const laptop = await service.issueTokens(user);
+
     await service.logout('user-1');
 
-    expect(usersRepository.updateRefreshToken).toHaveBeenCalledWith(
-      'user-1',
-      null,
-      null,
+    await expect(service.refreshToken(phone.refreshToken)).rejects.toThrow(
+      RefreshTokenError,
+    );
+    await expect(service.refreshToken(laptop.refreshToken)).rejects.toThrow(
+      RefreshTokenError,
     );
     expect(socketGateway.disconnectUser).toHaveBeenCalledWith('user-1');
+  });
+
+  it('ends earlier sign-ins when tokens are reissued', async () => {
+    const before = await service.issueTokens(user);
+
+    const after = await service.reissueTokens(user);
+
+    await expect(service.refreshToken(before.refreshToken)).rejects.toThrow(
+      RefreshTokenError,
+    );
+    await expect(
+      service.refreshToken(after.refreshToken),
+    ).resolves.toMatchObject({ refreshToken: expect.any(String) as string });
   });
 });

@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
+import { TokenService } from '@nestjs/authentication';
 import { UsersRepository } from './repository/users.repository.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -35,6 +36,7 @@ export class UsersService {
     @InjectRepository(Company)
     private companyRepository: Repository<Company>,
     private socketGateway: SocketGateway,
+    private tokenService: TokenService,
   ) {}
 
   async createUser(
@@ -194,6 +196,7 @@ export class UsersService {
 
     user.active = false;
     await this.usersRepository.getRepository().save(user);
+    await this.tokenService.revokeAll(user.id);
     this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('User deactivated', { id });

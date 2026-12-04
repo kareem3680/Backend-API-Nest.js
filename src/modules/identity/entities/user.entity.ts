@@ -14,7 +14,6 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { Company } from './company.entity.js';
 import * as constants from '../../../common/constants/index.js';
-import { matchesSha256Hex } from '../../../common/utils/token-hash.util.js';
 
 @Entity('users')
 @Unique(['companyId', 'jobId'])
@@ -129,12 +128,5 @@ export class User {
 
   comparePassword(candidatePassword: string): Promise<boolean> {
     return bcrypt.compare(candidatePassword, this.password);
-  }
-
-  compareRefreshToken(token: string): Promise<boolean> {
-    if (!this.refreshToken) {
-      return Promise.resolve(false);
-    }
-    return Promise.resolve(matchesSha256Hex(token, this.refreshToken));
   }
 }

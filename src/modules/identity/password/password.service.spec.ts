@@ -54,7 +54,7 @@ describe('PasswordService reset flow', () => {
       del: vi.fn((key: string) => Promise.resolve(cache.delete(key))),
     };
     const authService = {
-      issueTokens: vi
+      reissueTokens: vi
         .fn()
         .mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
     };

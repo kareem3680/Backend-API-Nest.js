@@ -1,21 +1,8 @@
 import { Request as ExpressRequest } from 'express';
-
-export interface RequestUser {
-  _id: string;
-  name: string;
-  email?: string;
-  role: string;
-  companyId?: string | null;
-  active: boolean;
-  profileImage?: string;
-  phone?: string;
-  position?: string;
-  jobId?: number;
-  hireDate: Date;
-}
+import type { User } from '../../modules/identity/entities/user.entity.js';
 
 export interface Request extends ExpressRequest {
-  user?: RequestUser;
+  user?: User;
   companyId?: string | null;
   cleanedQuery?: Record<string, unknown>;
 }

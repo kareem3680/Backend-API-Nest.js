@@ -1,11 +1,13 @@
-import { registerAs } from '@nestjs/config';
 import { ConfigService } from '@nestjs/config';
+import type { Duration } from '@nestjs/authentication';
 
 export interface JwtConfig {
   secret: string;
-  accessExpiresIn: string;
-  refreshExpiresIn: string;
+  accessExpiresIn: Duration;
+  refreshExpiresIn: Duration;
 }
+
+const DURATION_PATTERN = /^\d+(?:\.\d+)?(?:ms|s|m|h|d|w)$/;
 
 const requireSecret = (secret: string | undefined): string => {
   if (!secret) {
@@ -14,14 +16,21 @@ const requireSecret = (secret: string | undefined): string => {
   return secret;
 };
 
+const toDuration = (name: string, value: string): Duration => {
+  if (!DURATION_PATTERN.test(value)) {
+    throw new Error(`${name} must be a duration such as "15m" or "30d"`);
+  }
+  return value as Duration;
+};
+
 export const jwtConfig = (configService: ConfigService): JwtConfig => ({
   secret: requireSecret(configService.get<string>('JWT_SECRET')),
-  accessExpiresIn: configService.get<string>('JWT_ACCESS_EXPIRE', '15m'),
-  refreshExpiresIn: configService.get<string>('JWT_REFRESH_EXPIRE', '30d'),
+  accessExpiresIn: toDuration(
+    'JWT_ACCESS_EXPIRE',
+    configService.get<string>('JWT_ACCESS_EXPIRE', '15m'),
+  ),
+  refreshExpiresIn: toDuration(
+    'JWT_REFRESH_EXPIRE',
+    configService.get<string>('JWT_REFRESH_EXPIRE', '30d'),
+  ),
 });
-
-export default registerAs('jwt', (): JwtConfig => ({
-  secret: requireSecret(process.env.JWT_SECRET),
-  accessExpiresIn: process.env.JWT_ACCESS_EXPIRE || '15m',
-  refreshExpiresIn: process.env.JWT_REFRESH_EXPIRE || '30d',
-}));

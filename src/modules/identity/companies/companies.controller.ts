@@ -16,14 +16,13 @@ import { CreateCompanyDto } from './dto/create-company.dto.js';
 import { UpdateCompanyDto } from './dto/update-company.dto.js';
 import { CompanyResponseDto } from './dto/company-response.dto.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 
 @Controller('companies')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(RolesGuard)
 export class CompaniesController {
   constructor(private companiesService: CompaniesService) {}
 
@@ -33,7 +32,7 @@ export class CompaniesController {
     @Body() createCompanyDto: CreateCompanyDto,
     @Req() req: Request,
   ): Promise<CompanyResponseDto> {
-    return this.companiesService.createCompany(createCompanyDto, req.user!._id);
+    return this.companiesService.createCompany(createCompanyDto, req.user!.id);
   }
 
   @Get()
@@ -62,7 +61,7 @@ export class CompaniesController {
     return this.companiesService.updateCompany(
       id,
       updateCompanyDto,
-      req.user!._id,
+      req.user!.id,
     );
   }
 
@@ -84,7 +83,7 @@ export class CompaniesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ status: string; message: string }> {
-    await this.companiesService.deactivateCompany(id, req.user!._id);
+    await this.companiesService.deactivateCompany(id, req.user!.id);
     return {
       status: 'success',
       message: 'Company deactivated successfully',
@@ -97,7 +96,7 @@ export class CompaniesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ status: string; message: string }> {
-    await this.companiesService.activateCompany(id, req.user!._id);
+    await this.companiesService.activateCompany(id, req.user!.id);
     return {
       status: 'success',
       message: 'Company activated successfully',

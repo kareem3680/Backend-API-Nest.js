@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { TokenService } from '@nestjs/authentication';
 import { Repository } from 'typeorm';
 import { UsersService, UserManagementRequester } from './users.service.js';
 import { UsersRepository } from './repository/users.repository.js';
@@ -10,6 +11,7 @@ import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 describe('UsersService account management rules', () => {
   let stored: Map<string, User>;
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
+  let tokenService: { revokeAll: ReturnType<typeof vi.fn> };
   let service: UsersService;
 
   const admin: UserManagementRequester = {
@@ -37,6 +39,7 @@ describe('UsersService account management rules', () => {
   beforeEach(() => {
     stored = new Map();
     socketGateway = { disconnectUser: vi.fn() };
+    tokenService = { revokeAll: vi.fn().mockResolvedValue(undefined) };
     const usersRepository = {
       findOne: vi.fn((id: string) => Promise.resolve(stored.get(id) ?? null)),
       findOneByCondition: vi.fn(),
@@ -48,6 +51,7 @@ describe('UsersService account management rules', () => {
       {} as EmailService,
       {} as Repository<Company>,
       socketGateway as unknown as SocketGateway,
+      tokenService as unknown as TokenService,
     );
   });
 
@@ -83,12 +87,13 @@ describe('UsersService account management rules', () => {
     );
   });
 
-  it('lets an admin manage a regular user and closes their sockets on deactivation', async () => {
+  it('lets an admin manage a regular user and ends their sessions on deactivation', async () => {
     addUser('u1', 'user');
 
     await service.deactivateUser('u1', admin);
 
     expect(stored.get('u1')!.active).toBe(false);
+    expect(tokenService.revokeAll).toHaveBeenCalledWith('u1');
     expect(socketGateway.disconnectUser).toHaveBeenCalledWith('u1');
   });
 

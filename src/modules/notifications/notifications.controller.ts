@@ -14,7 +14,6 @@ import { NotificationsService } from './notifications.service.js';
 import { CreateNotificationDto } from './dto/create-notification.dto.js';
 import { NotificationResponseDto } from './dto/notification-response.dto.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { CompanyContextGuard } from '../../common/guards/company-context.guard.js';
 import { NotificationQueryDto } from './dto/notification-query.dto.js';
@@ -23,13 +22,13 @@ import type { Request } from '../../common/interfaces/request.interface.js';
 import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
 
 @Controller('notifications')
-@UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)
+@UseGuards(RolesGuard, CompanyContextGuard)
 export class NotificationsController {
   constructor(private notificationsService: NotificationsService) {}
 
   private toRecipient(req: Request): NotificationRecipient {
     return {
-      userId: req.user!._id,
+      userId: req.user!.id,
       role: req.user!.role,
       companyId: req.companyId ?? null,
     };
@@ -43,7 +42,7 @@ export class NotificationsController {
   ): Promise<NotificationResponseDto> {
     return this.notificationsService.createNotification(
       createNotificationDto,
-      req.user!._id,
+      req.user!.id,
       req.companyId ?? null,
     );
   }
@@ -56,7 +55,7 @@ export class NotificationsController {
   ): Promise<NotificationResponseDto> {
     return this.notificationsService.createAndSendNotification(
       createNotificationDto,
-      req.user!._id,
+      req.user!.id,
       req.companyId ?? null,
     );
   }

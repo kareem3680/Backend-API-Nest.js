@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
+import { TokenService } from '@nestjs/authentication';
 import { CompaniesRepository } from './repository/companies.repository.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { CreateCompanyDto } from './dto/create-company.dto.js';
@@ -27,6 +28,7 @@ export class CompaniesService {
     @InjectRepository(User)
     private userRepository: Repository<User>,
     private socketGateway: SocketGateway,
+    private tokenService: TokenService,
   ) {}
 
   async createCompany(
@@ -208,7 +210,10 @@ export class CompaniesService {
       where: { companyId: id },
       select: { id: true },
     });
-    companyUsers.forEach((user) => this.socketGateway.disconnectUser(user.id));
+    for (const user of companyUsers) {
+      await this.tokenService.revokeAll(user.id);
+      this.socketGateway.disconnectUser(user.id);
+    }
 
     this.logger.info('Company deactivated', { id });
   }

@@ -121,7 +121,7 @@ export class PasswordService {
     this.clearResetCode(user);
     await this.userRepository.save(user);
 
-    const tokens = await this.authService.issueTokens(user);
+    const tokens = await this.authService.reissueTokens(user);
     this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('Password reset successful', { userId: user.id });
@@ -153,8 +153,6 @@ export class PasswordService {
         role: true,
         companyId: true,
         active: true,
-        refreshToken: true,
-        refreshTokenExpires: true,
         changedPasswordAt: true,
       },
     });
@@ -172,7 +170,7 @@ export class PasswordService {
     user.changedPasswordAt = new Date();
     await this.userRepository.save(user);
 
-    const tokens = await this.authService.issueTokens(user);
+    const tokens = await this.authService.reissueTokens(user);
     this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('Password updated successfully', { userId: user.id });

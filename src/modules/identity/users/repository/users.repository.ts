@@ -77,24 +77,11 @@ export class UsersRepository extends BaseRepository<User> {
         companyId: true,
         active: true,
         fcmTokens: true,
-        refreshToken: true,
-        refreshTokenExpires: true,
         changedPasswordAt: true,
         jobId: true,
         company: { id: true, active: true },
       },
       relations: { company: true },
-    });
-  }
-
-  async updateRefreshToken(
-    userId: string,
-    refreshToken: string | null,
-    expiresAt: Date | null,
-  ): Promise<void> {
-    await this.repository.update(userId, {
-      refreshToken,
-      refreshTokenExpires: expiresAt,
     });
   }
 

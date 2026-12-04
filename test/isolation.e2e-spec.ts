@@ -77,6 +77,26 @@ describe('Security and isolation (e2e)', () => {
         .send({ refreshToken: tokens[userA1.id].refreshToken })
         .expect(201);
     });
+
+    it('rotates the refresh token and ends the sign-in when a spent one is reused', async () => {
+      const user = await createUser(ctx, 'rotate', 'user', companyA.id);
+      const first = await tokensFor(ctx, user);
+      const refresh = (refreshToken: string) =>
+        request(ctx.app.getHttpServer())
+          .post(api('/auth/refresh'))
+          .send({ refreshToken });
+
+      const rotated = await refresh(first.refreshToken).expect(201);
+      const next = (rotated.body as { data: Tokens }).data;
+      expect(next.refreshToken).not.toBe(first.refreshToken);
+      await request(ctx.app.getHttpServer())
+        .get(api('/profile/me'))
+        .set(bearer(next.accessToken))
+        .expect(200);
+
+      await refresh(first.refreshToken).expect(401);
+      await refresh(next.refreshToken).expect(401);
+    });
   });
 
   describe('SQL injection', () => {
@@ -129,6 +149,24 @@ describe('Security and isolation (e2e)', () => {
       await request(ctx.app.getHttpServer())
         .get(api('/profile/me'))
         .set(bearer(victimTokens.accessToken))
+        .expect(401);
+    });
+
+    it('revokes the refresh tokens of a deactivated user for good', async () => {
+      const victim = await createUser(ctx, 'revoked', 'user', companyA.id);
+      const victimTokens = await tokensFor(ctx, victim);
+      const manage = (action: 'deactivate' | 'activate') =>
+        request(ctx.app.getHttpServer())
+          .patch(api(`/admin-dashboard/${action}/${victim.id}`))
+          .set(bearer(tokens[superAdmin.id].accessToken))
+          .expect(200);
+
+      await manage('deactivate');
+      await manage('activate');
+
+      await request(ctx.app.getHttpServer())
+        .post(api('/auth/refresh'))
+        .send({ refreshToken: victimTokens.refreshToken })
         .expect(401);
     });
   });
@@ -294,7 +332,7 @@ describe('Security and isolation (e2e)', () => {
       socket.close();
     });
 
-    it('closes the socket when the user logs out', async () => {
+    it('closes the socket and revokes refresh tokens when the user logs out', async () => {
       const socket = connect(tokens[userB1.id].accessToken);
       await new Promise<void>((resolve, reject) => {
         socket.on('connect', () => resolve());
@@ -310,6 +348,10 @@ describe('Security and isolation (e2e)', () => {
         .expect(201);
 
       expect(await disconnected).toBe('io server disconnect');
+      await request(ctx.app.getHttpServer())
+        .post(api('/auth/refresh'))
+        .send({ refreshToken: tokens[userB1.id].refreshToken })
+        .expect(401);
     });
   });
 });

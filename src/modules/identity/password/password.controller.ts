@@ -1,20 +1,11 @@
-import {
-  Controller,
-  Post,
-  Put,
-  Body,
-  Patch,
-  UseGuards,
-  Req,
-} from '@nestjs/common';
+import { Controller, Post, Put, Body, Patch, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PasswordService } from './password.service.js';
 import { SendResetCodeDto } from './dto/send-reset-code.dto.js';
 import { VerifyResetCodeDto } from './dto/verify-reset-code.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { UpdatePasswordDto } from './dto/update-password.dto.js';
-import { Public } from '../../../common/decorators/public.decorator.js';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
+import { Public } from '@nestjs/authentication';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('forget-password')
@@ -88,7 +79,6 @@ export class PasswordController {
 export class UpdatePasswordController {
   constructor(private passwordService: PasswordService) {}
 
-  @UseGuards(JwtAuthGuard)
   @Patch()
   async updateMyPassword(
     @Req() req: Request,
@@ -101,7 +91,7 @@ export class UpdatePasswordController {
     refreshToken: string;
   }> {
     const result = await this.passwordService.updateMyPassword(
-      req.user!._id,
+      req.user!.id,
       updatePasswordDto.currentPassword,
       updatePasswordDto.newPassword,
       updatePasswordDto.newPasswordConfirm,

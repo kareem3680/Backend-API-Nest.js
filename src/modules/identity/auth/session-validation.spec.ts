@@ -1,7 +1,6 @@
 import { getSessionError, SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
-import { JwtPayload } from '../../../common/interfaces/jwt-payload.interface.js';
 
 const buildUser = (overrides: Partial<User> = {}): User =>
   Object.assign(new User(), {
@@ -14,31 +13,19 @@ const buildUser = (overrides: Partial<User> = {}): User =>
     ...overrides,
   });
 
-const accessPayload = (overrides: Partial<JwtPayload> = {}): JwtPayload => ({
-  userId: 'user-1',
-  companyId: 'company-a',
-  role: 'user',
-  type: 'access',
-  iat: Math.floor(Date.now() / 1000),
-  ...overrides,
-});
+const now = (): number => Math.floor(Date.now() / 1000);
 
 describe('getSessionError', () => {
-  it('accepts a valid access token', () => {
-    expect(getSessionError(accessPayload(), buildUser())).toBeNull();
+  it('accepts an active user', () => {
+    expect(getSessionError(buildUser(), now())).toBeNull();
   });
 
-  it.each([
-    ['refresh token', accessPayload({ type: 'refresh' })],
-    ['untyped legacy token', accessPayload({ type: undefined })],
-  ])('rejects a %s used as an access token', (_label, payload) => {
-    expect(getSessionError(payload, buildUser())).toBe(
-      SESSION_ERRORS.WRONG_TOKEN_TYPE,
-    );
+  it('rejects a user that no longer exists', () => {
+    expect(getSessionError(null, now())).toBe(SESSION_ERRORS.USER_NOT_FOUND);
   });
 
   it('rejects a deactivated user', () => {
-    expect(getSessionError(accessPayload(), buildUser({ active: false }))).toBe(
+    expect(getSessionError(buildUser({ active: false }), now())).toBe(
       SESSION_ERRORS.DEACTIVATED,
     );
   });
@@ -48,30 +35,33 @@ describe('getSessionError', () => {
       company: Object.assign(new Company(), { id: 'company-a', active: false }),
     });
 
-    expect(getSessionError(accessPayload(), user)).toBe(
+    expect(getSessionError(user, now())).toBe(SESSION_ERRORS.COMPANY_SUSPENDED);
+  });
+
+  it('treats a tenant user without a loaded company as suspended', () => {
+    expect(getSessionError(buildUser({ company: undefined }), now())).toBe(
       SESSION_ERRORS.COMPANY_SUSPENDED,
     );
   });
 
-  it('treats a tenant user without a loaded company as suspended', () => {
-    expect(
-      getSessionError(accessPayload(), buildUser({ company: undefined })),
-    ).toBe(SESSION_ERRORS.COMPANY_SUSPENDED);
-  });
-
   it('rejects tokens issued before a password change', () => {
-    const iat = Math.floor(Date.now() / 1000) - 60;
     const user = buildUser({ changedPasswordAt: new Date() });
 
-    expect(getSessionError(accessPayload({ iat }), user)).toBe(
+    expect(getSessionError(user, now() - 60)).toBe(
       SESSION_ERRORS.PASSWORD_CHANGED,
     );
   });
 
-  it('rejects a tenant user whose company differs from the token', () => {
-    expect(
-      getSessionError(accessPayload({ companyId: 'company-b' }), buildUser()),
-    ).toBe(SESSION_ERRORS.COMPANY_MISMATCH);
+  it('accepts a token issued in the same second as the password change', () => {
+    const user = buildUser({ changedPasswordAt: new Date() });
+
+    expect(getSessionError(user, now())).toBeNull();
+  });
+
+  it('skips the password check when no issue time is given', () => {
+    const user = buildUser({ changedPasswordAt: new Date() });
+
+    expect(getSessionError(user)).toBeNull();
   });
 
   it('allows global roles without a company', () => {
@@ -81,11 +71,6 @@ describe('getSessionError', () => {
       company: null,
     });
 
-    expect(
-      getSessionError(
-        accessPayload({ role: 'super-admin', companyId: null }),
-        user,
-      ),
-    ).toBeNull();
+    expect(getSessionError(user, now())).toBeNull();
   });
 });

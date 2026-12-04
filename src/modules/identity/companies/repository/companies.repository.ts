@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Company } from '../../entities/company.entity.js';
 import { User } from '../../entities/user.entity.js';
+import { RefreshToken } from '../../entities/refresh-token.entity.js';
 import { Notification } from '../../../notifications/entities/notification.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
@@ -32,6 +33,11 @@ export class CompaniesRepository extends BaseRepository<Company> {
         where: { companyId: id },
         select: { id: true },
       });
+      if (users.length > 0) {
+        await manager.delete(RefreshToken, {
+          userId: In(users.map((user) => user.id)),
+        });
+      }
       await manager.delete(Notification, { companyId: id });
       await manager.delete(User, { companyId: id });
       await manager.delete(Company, { id });

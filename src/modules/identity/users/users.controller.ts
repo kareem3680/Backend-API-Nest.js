@@ -15,14 +15,13 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
 import { CompanyContextGuard } from '../../../common/guards/company-context.guard.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('admin-dashboard')
-@UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)
+@UseGuards(RolesGuard, CompanyContextGuard)
 export class UsersController {
   constructor(private usersService: UsersService) {}
 
@@ -93,7 +92,7 @@ export class UsersController {
 
   private toRequester(req: Request): UserManagementRequester {
     return {
-      id: req.user!._id,
+      id: req.user!.id,
       role: req.user!.role,
       companyId: req.companyId,
     };

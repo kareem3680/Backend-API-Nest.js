@@ -3,10 +3,8 @@ import {
   UnauthorizedException,
   ConflictException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
-import ms from 'ms';
+import { AuthenticationError, TokenService } from '@nestjs/authentication';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
@@ -15,18 +13,17 @@ import { UsersRepository } from '../users/repository/users.repository.js';
 import { EmailService } from '../../../shared/email/email.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
-import { sha256Hex } from '../../../common/utils/token-hash.util.js';
-import {
-  JwtPayload,
-  JwtTokenType,
-} from '../../../common/interfaces/jwt-payload.interface.js';
 import { User } from '../entities/user.entity.js';
-import { jwtConfig } from '../../../config/jwt.config.js';
-import { SESSION_ERRORS, isCompanySuspended } from './session-validation.js';
+import {
+  SESSION_ERRORS,
+  getSessionError,
+  isCompanySuspended,
+} from './session-validation.js';
 
 export interface IssuedTokens {
   accessToken: string;
   refreshToken: string;
+  expiresIn: number;
 }
 
 @Injectable()
@@ -35,16 +32,12 @@ export class AuthService {
 
   constructor(
     private usersRepository: UsersRepository,
-    private jwtService: JwtService,
+    private tokenService: TokenService,
     private emailService: EmailService,
-    private configService: ConfigService,
     private socketGateway: SocketGateway,
   ) {}
 
-  async validateUser(
-    email: string,
-    password: string,
-  ): Promise<{ _id: string; role: string; companyId?: string | null } | null> {
+  async validateUser(email: string, password: string): Promise<User | null> {
     const user = await this.usersRepository.findByEmailWithPassword(email);
 
     if (!user) {
@@ -64,11 +57,7 @@ export class AuthService {
       throw new UnauthorizedException(SESSION_ERRORS.COMPANY_SUSPENDED);
     }
 
-    return {
-      _id: user.id,
-      role: user.role,
-      companyId: user.companyId,
-    };
+    return user;
   }
 
   async signup(signupDto: SignupDto): Promise<AuthResponseDto> {
@@ -128,12 +117,12 @@ export class AuthService {
 
     if (loginDto.fcmToken) {
       await this.usersRepository.assignFcmToken(
-        validatedUser._id,
+        validatedUser.id,
         loginDto.fcmToken,
       );
     }
 
-    const user = await this.usersRepository.findOne(validatedUser._id);
+    const user = await this.usersRepository.findOne(validatedUser.id);
 
     if (!user) {
       throw new UnauthorizedException('User not found');
@@ -157,36 +146,19 @@ export class AuthService {
     return response;
   }
 
-  async refreshToken(token: string): Promise<{ accessToken: string }> {
-    if (!token) {
-      throw new UnauthorizedException('Refresh token required');
-    }
-
-    let decoded: JwtPayload;
-    try {
-      decoded = this.jwtService.verify<JwtPayload>(token);
-    } catch {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    if (decoded.type !== 'refresh') {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const user = await this.usersRepository.findWithCompany(decoded.userId);
-    if (!user || !user.active || isCompanySuspended(user)) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const notExpired =
-      user.refreshTokenExpires !== null &&
-      user.refreshTokenExpires.getTime() > Date.now();
-    const isValid = notExpired && (await user.compareRefreshToken(token));
-    if (!isValid) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    return { accessToken: this.signToken(user, 'access') };
+  /** Rotates the refresh token; a spent token is a 401 and ends its whole sign-in. */
+  async refreshToken(token: string): Promise<IssuedTokens> {
+    return this.tokenService.refresh(token, {
+      claims: async (claims, userId) => {
+        const sessionError = getSessionError(
+          await this.usersRepository.findWithCompany(userId),
+        );
+        if (sessionError) {
+          throw new AuthenticationError(sessionError);
+        }
+        return claims;
+      },
+    });
   }
 
   async logout(userId: string): Promise<{ message: string }> {
@@ -197,7 +169,7 @@ export class AuthService {
       await this.usersRepository.update(user.id, { fcmTokens: [] });
     }
 
-    await this.usersRepository.updateRefreshToken(userId, null, null);
+    await this.tokenService.revokeAll(userId);
     this.socketGateway.disconnectUser(userId);
 
     this.logger.info('User logged out successfully', { userId });
@@ -205,33 +177,13 @@ export class AuthService {
     return { message: 'Logged out successfully' };
   }
 
-  async issueTokens(user: User): Promise<IssuedTokens> {
-    const config = jwtConfig(this.configService);
-    const accessToken = this.signToken(user, 'access');
-    const refreshToken = this.signToken(user, 'refresh');
-
-    await this.usersRepository.updateRefreshToken(
-      user.id,
-      sha256Hex(refreshToken),
-      new Date(Date.now() + ms(config.refreshExpiresIn as ms.StringValue)),
-    );
-
-    return { accessToken, refreshToken };
+  issueTokens(user: User): Promise<IssuedTokens> {
+    return this.tokenService.issue(user.id, { method: 'password' });
   }
 
-  private signToken(user: User, type: JwtTokenType): string {
-    const config = jwtConfig(this.configService);
-    const expiresIn =
-      type === 'access' ? config.accessExpiresIn : config.refreshExpiresIn;
-    const payload: JwtPayload = {
-      userId: user.id,
-      companyId: user.companyId,
-      role: user.role,
-      type,
-    };
-
-    return this.jwtService.sign(payload, {
-      expiresIn: Math.floor(ms(expiresIn as ms.StringValue) / 1000),
-    });
+  /** Ends every existing sign-in of the user, then signs them in again. */
+  async reissueTokens(user: User): Promise<IssuedTokens> {
+    await this.tokenService.revokeAll(user.id);
+    return this.issueTokens(user);
   }
 }

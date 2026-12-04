@@ -19,7 +19,7 @@ export class TenantService {
     }
 
     if (!user.companyId) {
-      this.logger.warn(`User ${user._id} has no company context`);
+      this.logger.warn(`User ${user.id} has no company context`);
       return null;
     }
 

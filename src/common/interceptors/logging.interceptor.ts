@@ -28,7 +28,7 @@ export class LoggingInterceptor implements NestInterceptor {
       tap({
         next: () => {
           const duration = Date.now() - startTime;
-          const userId = user?._id || 'unauthenticated';
+          const userId = user?.id || 'unauthenticated';
           this.logger.info(
             `${method} ${url} ${response.statusCode} ${duration}ms - ${ip} ${clientInfo} ${userId}`,
           );
