@@ -1,43 +1,87 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Notification } from '../entities/notification.entity.js';
+import { NotificationRead } from '../entities/notification-read.entity.js';
 import { BaseRepository } from '../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import { NotificationResponseDto } from '../dto/notification-response.dto.js';
+import { NotificationRecipient } from '../interfaces/notification-recipient.interface.js';
+
+const READ_BY_RECIPIENT =
+  'EXISTS (SELECT 1 FROM notification_reads nr WHERE nr.notification_id = notification.id AND nr.user_id = :readerId)';
 
 @Injectable()
 export class NotificationsRepository extends BaseRepository<Notification> {
   constructor(
     @InjectRepository(Notification)
     repository: Repository<Notification>,
+    @InjectRepository(NotificationRead)
+    private readonly readsRepository: Repository<NotificationRead>,
   ) {
     super(repository);
   }
 
-  async findUserNotifications(
-    query: Record<string, unknown>,
-    userId: string,
-    userRole: string,
-    companyId: string | null,
-  ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
-    const queryBuilder = this.createQueryBuilder('notification');
-
-    queryBuilder.andWhere(
-      '(notification.toUser @> :userId::jsonb OR (notification.toRole @> :userRole::jsonb AND notification.companyId = :companyId))',
+  private visibleTo(
+    recipient: NotificationRecipient,
+  ): SelectQueryBuilder<Notification> {
+    return this.createQueryBuilder('notification').where(
+      '(notification.toUser @> :toUser::jsonb OR (notification.toRole @> :toRole::jsonb AND notification.companyId = :companyId))',
       {
-        userId: JSON.stringify([userId]),
-        userRole: JSON.stringify([userRole]),
-        companyId,
+        toUser: JSON.stringify([recipient.userId]),
+        toRole: JSON.stringify([recipient.role]),
+        companyId: recipient.companyId,
+        readerId: recipient.userId,
       },
     );
+  }
 
-    return this.paginateWithFiltersAndDto(
+  async findUserNotifications(
+    query: Record<string, unknown>,
+    recipient: NotificationRecipient,
+  ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
+    const { status, ...rest } = query;
+    const queryBuilder = this.visibleTo(recipient);
+
+    if (status === 'read') {
+      queryBuilder.andWhere(READ_BY_RECIPIENT);
+    } else if (status === 'unread') {
+      queryBuilder.andWhere(`NOT ${READ_BY_RECIPIENT}`);
+    } else if (status !== undefined) {
+      throw new BadRequestException('status must be "read" or "unread"');
+    }
+
+    const result = await this.paginateWithFiltersAndDto(
       queryBuilder,
-      query,
+      rest,
       NotificationResponseDto,
       ['notification.title', 'notification.message'],
     );
+
+    const readIds = await this.findReadIds(
+      recipient.userId,
+      result.data.map((notification) => notification.id),
+    );
+    for (const notification of result.data) {
+      notification.status = readIds.has(notification.id) ? 'read' : 'unread';
+    }
+
+    return result;
+  }
+
+  private async findReadIds(
+    userId: string,
+    notificationIds: string[],
+  ): Promise<Set<string>> {
+    if (notificationIds.length === 0) {
+      return new Set();
+    }
+
+    const reads = await this.readsRepository.find({
+      where: { userId, notificationId: In(notificationIds) },
+      select: { notificationId: true },
+    });
+    return new Set(reads.map((read) => read.notificationId));
   }
 
   async findByToUser(userId: string): Promise<Notification[]> {
@@ -52,45 +96,49 @@ export class NotificationsRepository extends BaseRepository<Notification> {
 
   async markAsRead(
     notificationId: string,
-    userId: string,
+    recipient: NotificationRecipient,
   ): Promise<Notification | null> {
-    const notification = await this.repository
-      .createQueryBuilder('notification')
-      .where('notification.id = :id', { id: notificationId })
-      .andWhere('notification.toUser @> :userId::jsonb', {
-        userId: JSON.stringify([userId]),
-      })
+    const notification = await this.visibleTo(recipient)
+      .andWhere('notification.id = :id', { id: notificationId })
       .getOne();
 
     if (!notification) {
       return null;
     }
 
-    notification.status = 'read';
-    return this.repository.save(notification);
-  }
-
-  async markAllAsRead(userId: string): Promise<{ modifiedCount: number }> {
-    const result = await this.repository
+    await this.readsRepository
       .createQueryBuilder()
-      .update(Notification)
-      .set({ status: 'read' })
-      .where('toUser @> :userId::jsonb', {
-        userId: JSON.stringify([userId]),
-      })
-      .andWhere('status = :status', { status: 'unread' })
+      .insert()
+      .values({ notificationId, userId: recipient.userId })
+      .orIgnore()
       .execute();
 
-    return { modifiedCount: result.affected ?? 0 };
+    notification.status = 'read';
+    return notification;
   }
 
-  async countUnread(userId: string): Promise<number> {
-    return this.repository
-      .createQueryBuilder('notification')
-      .where('notification.toUser @> :userId::jsonb', {
-        userId: JSON.stringify([userId]),
-      })
-      .andWhere('notification.status = :status', { status: 'unread' })
+  async markAllAsRead(
+    recipient: NotificationRecipient,
+  ): Promise<{ modifiedCount: number }> {
+    const [unreadSql, parameters] = this.visibleTo(recipient)
+      .select('notification.id', 'notification_id')
+      .andWhere(`NOT ${READ_BY_RECIPIENT}`)
+      .getQueryAndParameters();
+
+    const inserted: unknown[] = await this.readsRepository.query(
+      `INSERT INTO notification_reads (notification_id, user_id)
+       SELECT unread.notification_id, $${parameters.length + 1}::uuid FROM (${unreadSql}) unread
+       ON CONFLICT DO NOTHING
+       RETURNING notification_id`,
+      [...parameters, recipient.userId],
+    );
+
+    return { modifiedCount: inserted.length };
+  }
+
+  async countUnread(recipient: NotificationRecipient): Promise<number> {
+    return this.visibleTo(recipient)
+      .andWhere(`NOT ${READ_BY_RECIPIENT}`)
       .getCount();
   }
 }

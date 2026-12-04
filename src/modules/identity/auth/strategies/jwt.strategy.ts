@@ -27,7 +27,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: JwtPayload): Promise<JwtUserResponseDto> {
     const user =
       payload.type === 'access'
-        ? await this.usersRepository.findOne(payload.userId)
+        ? await this.usersRepository.findWithCompany(payload.userId)
         : null;
 
     const sessionError = getSessionError(payload, user);

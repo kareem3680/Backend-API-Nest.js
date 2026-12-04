@@ -30,6 +30,7 @@ The system currently has two roles:
 - `super-admin` and `admin` are global roles: they have no `companyId` and are not limited to one company. Regular users (`user`) are always scoped to their own company.
 - Only `super-admin` can create admins, grant the `admin` role, or change, activate and deactivate `admin` and `super-admin` accounts. Nobody can change their own account through the admin dashboard.
 - Activation and deactivation operations are available for both companies and users. Deactivating a user (or their company) ends their open WebSocket connections.
+- Deactivating a company blocks sign-in, token refresh, API calls and WebSocket connections for all of its users without changing their own `active` flag, and new users cannot be added to it. Reactivating the company restores access only for users who are individually active.
 
 ---
 
@@ -227,6 +228,8 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 | `/api/v1/notifications/mark-all`              | PATCH  | Mark all notifications as read                   |
 | `/api/v1/notifications/mark/{notificationId}` | PATCH  | Mark specific notification as read               |
 
+Read state is tracked per recipient: when one user reads a notification, it stays unread for every other recipient. A user's notifications are those sent to them directly (`toUser`) and those sent to their role inside their company (`toRole`); the list, unread count, `mark/{notificationId}` and `mark-all` all cover both. Each listed notification's `status` (`read` or `unread`) is the caller's own, and the list can be filtered with `?status=unread` or `?status=read`. Like every other endpoint, notification responses are wrapped as `{ "status": "success", "data": { ... } }`.
+
 ## Notification Delivery Methods
 
 | Method        | Description                                 |
@@ -280,6 +283,21 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 
 ---
 
+# Database Migrations
+
+The schema is managed by TypeORM migrations in `src/database/migrations`; `synchronize` is off in every environment. The CLI reads the same connection settings as the app (`DATABASE_URL` or `DB_*`, from the environment or `.env`), so check which database `.env` points at before running any of these:
+
+```bash
+npm run migration:show                                        # list applied and pending migrations
+npm run migration:run                                         # apply pending migrations
+npm run migration:revert                                      # revert the last migration
+npm run migration:generate -- src/database/migrations/<Name>  # generate from entity changes
+```
+
+After generating a migration, read its SQL and add the class to `src/database/migrations/index.ts`. Run migrations as a release step before starting the new version, or set `DB_MIGRATIONS_RUN=true` to apply them on startup when only one instance starts at a time.
+
+A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration.
+
 # Testing
 
 ```bash
@@ -296,4 +314,4 @@ npm run test:e2e
 docker stop api-e2e-pg api-e2e-redis
 ```
 
-Never point the e2e tests at a shared or production database: the schema is synchronized on startup.
+Never point the e2e tests at a shared or production database: they apply the migrations on startup and write test data.

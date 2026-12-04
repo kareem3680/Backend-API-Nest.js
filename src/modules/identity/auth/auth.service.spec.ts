@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service.js';
 import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { EmailService } from '../../../shared/email/email.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
@@ -13,6 +14,7 @@ describe('AuthService tokens', () => {
   let user: User;
   let usersRepository: {
     findOne: ReturnType<typeof vi.fn>;
+    findWithCompany: ReturnType<typeof vi.fn>;
     updateRefreshToken: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
@@ -24,6 +26,7 @@ describe('AuthService tokens', () => {
       id: 'user-1',
       role: 'user',
       companyId: 'company-a',
+      company: Object.assign(new Company(), { id: 'company-a', active: true }),
       active: true,
       fcmTokens: [],
       refreshToken: null,
@@ -31,6 +34,7 @@ describe('AuthService tokens', () => {
     });
     usersRepository = {
       findOne: vi.fn().mockImplementation(() => Promise.resolve(user)),
+      findWithCompany: vi.fn().mockImplementation(() => Promise.resolve(user)),
       updateRefreshToken: vi
         .fn()
         .mockImplementation((_id: string, hash: string, expires: Date) => {

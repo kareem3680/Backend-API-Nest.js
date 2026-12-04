@@ -146,7 +146,7 @@ describe('Security and isolation (e2e)', () => {
           .send({ title: 'Direct', message: 'Hello', toUser })
           .set(bearer(tokens[superAdmin.id].accessToken))
           .expect(201);
-        return (res.body as { id: string }).id;
+        return (res.body as { data: { id: string } }).data.id;
       };
       directToA1 = await send([userA1.id]);
       directToB1 = await send([userB1.id]);

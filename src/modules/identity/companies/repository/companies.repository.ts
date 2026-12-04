@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Company } from '../../entities/company.entity.js';
+import { User } from '../../entities/user.entity.js';
+import { Notification } from '../../../notifications/entities/notification.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { CompanyResponseDto } from '../dto/company-response.dto.js';
@@ -13,6 +15,29 @@ export class CompaniesRepository extends BaseRepository<Company> {
     repository: Repository<Company>,
   ) {
     super(repository);
+  }
+
+  /** Deletes the company with its users and notifications; returns the removed user ids, or null if absent. */
+  async deleteWithDependents(id: string): Promise<string[] | null> {
+    return this.repository.manager.transaction(async (manager) => {
+      const company = await manager.findOne(Company, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!company) {
+        return null;
+      }
+
+      const users = await manager.find(User, {
+        where: { companyId: id },
+        select: { id: true },
+      });
+      await manager.delete(Notification, { companyId: id });
+      await manager.delete(User, { companyId: id });
+      await manager.delete(Company, { id });
+
+      return users.map((user) => user.id);
+    });
   }
 
   async findByName(name: string): Promise<Company | null> {

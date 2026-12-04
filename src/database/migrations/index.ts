@@ -1,0 +1,9 @@
+import { InitialSchema1796395123001 } from './1796395123001-InitialSchema.js';
+import { NotificationReads1796395159304 } from './1796395159304-NotificationReads.js';
+import { CompanySuspensionGate1796395159305 } from './1796395159305-CompanySuspensionGate.js';
+
+export const MIGRATIONS = [
+  InitialSchema1796395123001,
+  NotificationReads1796395159304,
+  CompanySuspensionGate1796395159305,
+];

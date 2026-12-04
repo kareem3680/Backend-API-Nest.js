@@ -22,6 +22,7 @@ import {
 } from '../../../common/interfaces/jwt-payload.interface.js';
 import { User } from '../entities/user.entity.js';
 import { jwtConfig } from '../../../config/jwt.config.js';
+import { SESSION_ERRORS, isCompanySuspended } from './session-validation.js';
 
 export interface IssuedTokens {
   accessToken: string;
@@ -56,9 +57,11 @@ export class AuthService {
     }
 
     if (!user.active) {
-      throw new UnauthorizedException(
-        'Your account has been deactivated. Please contact support.',
-      );
+      throw new UnauthorizedException(SESSION_ERRORS.DEACTIVATED);
+    }
+
+    if (isCompanySuspended(user)) {
+      throw new UnauthorizedException(SESSION_ERRORS.COMPANY_SUSPENDED);
     }
 
     return {
@@ -170,8 +173,8 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const user = await this.usersRepository.findOne(decoded.userId);
-    if (!user || !user.active) {
+    const user = await this.usersRepository.findWithCompany(decoded.userId);
+    if (!user || !user.active || isCompanySuspended(user)) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 

@@ -1470,7 +1470,7 @@
                 },
                 {
                   "key": "fields",
-                  "value": "message module",
+                  "value": "message,module",
                   "disabled": true
                 },
                 {
@@ -1553,7 +1553,7 @@
                 },
                 {
                   "key": "fields",
-                  "value": "message module",
+                  "value": "message,module",
                   "disabled": true
                 },
                 {

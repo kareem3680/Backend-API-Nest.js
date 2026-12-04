@@ -6,9 +6,14 @@ export const SESSION_ERRORS = {
   WRONG_TOKEN_TYPE: 'Invalid token type',
   USER_NOT_FOUND: 'User not found',
   DEACTIVATED: 'Your account has been deactivated. Please contact support.',
+  COMPANY_SUSPENDED: 'Your company has been suspended. Please contact support.',
   PASSWORD_CHANGED: 'Password changed recently. Please login again.',
   COMPANY_MISMATCH: 'Company mismatch',
 } as const;
+
+/** Expects the company relation to be loaded; a missing relation counts as suspended. */
+export const isCompanySuspended = (user: User): boolean =>
+  user.companyId !== null && user.company?.active !== true;
 
 export const getSessionError = (
   payload: JwtPayload,
@@ -24,6 +29,10 @@ export const getSessionError = (
 
   if (!user.active) {
     return SESSION_ERRORS.DEACTIVATED;
+  }
+
+  if (isCompanySuspended(user)) {
+    return SESSION_ERRORS.COMPANY_SUSPENDED;
   }
 
   if (user.changedPasswordAt && payload.iat) {

@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { User } from '../../entities/user.entity.js';
+import { Company } from '../../entities/company.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../dto/user-response.dto.js';
@@ -21,6 +22,17 @@ export class UsersRepository extends BaseRepository<User> {
       let jobId: number | null = null;
 
       if (userData.companyId) {
+        // Serializes job id allocation per company and blocks adding users to a suspended one.
+        const company = await manager.findOne(Company, {
+          where: { id: userData.companyId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!company?.active) {
+          throw new BadRequestException(
+            'Company is suspended or does not exist',
+          );
+        }
+
         const result = await manager
           .createQueryBuilder()
           .select('MAX(user.jobId)', 'max')
@@ -39,6 +51,13 @@ export class UsersRepository extends BaseRepository<User> {
       });
 
       return manager.save(user);
+    });
+  }
+
+  async findWithCompany(id: string): Promise<User | null> {
+    return this.repository.findOne({
+      where: { id },
+      relations: { company: true },
     });
   }
 
@@ -62,7 +81,9 @@ export class UsersRepository extends BaseRepository<User> {
         refreshTokenExpires: true,
         changedPasswordAt: true,
         jobId: true,
+        company: { id: true, active: true },
       },
+      relations: { company: true },
     });
   }
 

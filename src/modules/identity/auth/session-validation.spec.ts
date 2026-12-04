@@ -1,5 +1,6 @@
 import { getSessionError, SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
 import { JwtPayload } from '../../../common/interfaces/jwt-payload.interface.js';
 
 const buildUser = (overrides: Partial<User> = {}): User =>
@@ -7,6 +8,7 @@ const buildUser = (overrides: Partial<User> = {}): User =>
     id: 'user-1',
     role: 'user',
     companyId: 'company-a',
+    company: Object.assign(new Company(), { id: 'company-a', active: true }),
     active: true,
     changedPasswordAt: null,
     ...overrides,
@@ -41,6 +43,22 @@ describe('getSessionError', () => {
     );
   });
 
+  it('rejects a member of a suspended company', () => {
+    const user = buildUser({
+      company: Object.assign(new Company(), { id: 'company-a', active: false }),
+    });
+
+    expect(getSessionError(accessPayload(), user)).toBe(
+      SESSION_ERRORS.COMPANY_SUSPENDED,
+    );
+  });
+
+  it('treats a tenant user without a loaded company as suspended', () => {
+    expect(
+      getSessionError(accessPayload(), buildUser({ company: undefined })),
+    ).toBe(SESSION_ERRORS.COMPANY_SUSPENDED);
+  });
+
   it('rejects tokens issued before a password change', () => {
     const iat = Math.floor(Date.now() / 1000) - 60;
     const user = buildUser({ changedPasswordAt: new Date() });
@@ -57,7 +75,11 @@ describe('getSessionError', () => {
   });
 
   it('allows global roles without a company', () => {
-    const user = buildUser({ role: 'super-admin', companyId: null });
+    const user = buildUser({
+      role: 'super-admin',
+      companyId: null,
+      company: null,
+    });
 
     expect(
       getSessionError(

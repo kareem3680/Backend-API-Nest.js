@@ -11,6 +11,7 @@ import { FcmService } from '../../shared/fcm/fcm.service.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 import { UsersRepository } from '../identity/users/repository/users.repository.js';
 import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants.js';
+import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
 
 @Injectable()
 export class NotificationsService {
@@ -35,7 +36,7 @@ export class NotificationsService {
       companyId,
     });
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.invalidateRecipients(createDto, companyId);
 
     this.logger.info('Notification created', { id: notification.id });
 
@@ -157,7 +158,7 @@ export class NotificationsService {
       }
     }
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.invalidateRecipients(createDto, companyId);
 
     this.logger.info('Notification created and sent', {
       id: notification.id,
@@ -170,9 +171,7 @@ export class NotificationsService {
   }
 
   async getUserNotifications(
-    userId: string,
-    userRole: string,
-    companyId: string | null,
+    recipient: NotificationRecipient,
     paginationDto: PaginationDto,
     query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
@@ -191,7 +190,7 @@ export class NotificationsService {
     const combinedQuery = { ...plainPagination, ...query };
 
     const cached = await this.notificationCache.getUserNotifications(
-      userId,
+      recipient,
       combinedQuery,
     );
     if (cached) {
@@ -200,43 +199,43 @@ export class NotificationsService {
 
     const result = await this.notificationsRepository.findUserNotifications(
       combinedQuery,
-      userId,
-      userRole,
-      companyId,
+      recipient,
     );
 
     await this.notificationCache.setUserNotifications(
-      userId,
+      recipient,
       combinedQuery,
       result,
       300,
     );
 
-    this.logger.info('Fetched user notifications', { userId });
+    this.logger.info('Fetched user notifications', {
+      userId: recipient.userId,
+    });
 
     return result;
   }
 
-  async getUnreadCount(userId: string): Promise<number> {
-    const cached = await this.notificationCache.getUnreadCount(userId);
+  async getUnreadCount(recipient: NotificationRecipient): Promise<number> {
+    const cached = await this.notificationCache.getUnreadCount(recipient);
     if (cached !== null) {
       return cached;
     }
 
-    const count = await this.notificationsRepository.countUnread(userId);
+    const count = await this.notificationsRepository.countUnread(recipient);
 
-    await this.notificationCache.setUnreadCount(userId, count, 60);
+    await this.notificationCache.setUnreadCount(recipient, count, 60);
 
     return count;
   }
 
   async markAsRead(
     notificationId: string,
-    userId: string,
+    recipient: NotificationRecipient,
   ): Promise<NotificationResponseDto> {
     const notification = await this.notificationsRepository.markAsRead(
       notificationId,
-      userId,
+      recipient,
     );
 
     if (!notification) {
@@ -245,33 +244,52 @@ export class NotificationsService {
       );
     }
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.notificationCache.invalidateUsers([recipient.userId]);
 
-    this.socketGateway.emitToUser(userId, SOCKET_EVENTS.NOTIFICATION_READ, {
+    this.socketGateway.emitToUser(
+      recipient.userId,
+      SOCKET_EVENTS.NOTIFICATION_READ,
+      { notificationId },
+    );
+
+    this.logger.info('Notification marked as read', {
       notificationId,
+      userId: recipient.userId,
     });
-
-    this.logger.info('Notification marked as read', { notificationId, userId });
 
     return plainToInstance(NotificationResponseDto, notification, {
       excludeExtraneousValues: true,
     });
   }
 
-  async markAllAsRead(userId: string): Promise<{ modifiedCount: number }> {
-    const result = await this.notificationsRepository.markAllAsRead(userId);
+  async markAllAsRead(
+    recipient: NotificationRecipient,
+  ): Promise<{ modifiedCount: number }> {
+    const result = await this.notificationsRepository.markAllAsRead(recipient);
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.notificationCache.invalidateUsers([recipient.userId]);
 
-    this.socketGateway.emitToUser(userId, SOCKET_EVENTS.NOTIFICATIONS_READ, {
-      all: true,
-    });
+    this.socketGateway.emitToUser(
+      recipient.userId,
+      SOCKET_EVENTS.NOTIFICATIONS_READ,
+      { all: true },
+    );
 
     this.logger.info('All notifications marked as read', {
-      userId,
+      userId: recipient.userId,
       modifiedCount: result.modifiedCount,
     });
 
     return result;
+  }
+
+  private async invalidateRecipients(
+    createDto: CreateNotificationDto,
+    companyId: string | null,
+  ): Promise<void> {
+    await this.notificationCache.invalidateUsers(createDto.toUser ?? []);
+    if (companyId && createDto.toRole && createDto.toRole.length > 0) {
+      await this.notificationCache.invalidateCompany(companyId);
+    }
   }
 }

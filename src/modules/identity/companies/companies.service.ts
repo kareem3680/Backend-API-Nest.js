@@ -175,13 +175,15 @@ export class CompaniesService {
   }
 
   async deleteCompany(id: string): Promise<void> {
-    const company = await this.companiesRepository.findOne(id);
-    if (!company) {
+    const deletedUserIds =
+      await this.companiesRepository.deleteWithDependents(id);
+    if (!deletedUserIds) {
       throw new NotFoundException('Company not found');
     }
 
-    await this.userRepository.delete({ companyId: id });
-    await this.companiesRepository.delete(id);
+    deletedUserIds.forEach((userId) =>
+      this.socketGateway.disconnectUser(userId),
+    );
 
     this.logger.info('Company deleted', { id });
   }
@@ -201,7 +203,6 @@ export class CompaniesService {
       updatedBy: userId,
       legalState: 'suspended',
     });
-    await this.userRepository.update({ companyId: id }, { active: false });
 
     const companyUsers = await this.userRepository.find({
       where: { companyId: id },
@@ -227,7 +228,6 @@ export class CompaniesService {
       updatedBy: userId,
       legalState: 'active',
     });
-    await this.userRepository.update({ companyId: id }, { active: true });
 
     this.logger.info('Company activated', { id });
   }

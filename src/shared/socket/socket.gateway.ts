@@ -73,7 +73,7 @@ export class SocketGateway
 
       const user =
         payload.type === 'access'
-          ? await this.usersRepository.findOne(payload.userId)
+          ? await this.usersRepository.findWithCompany(payload.userId)
           : null;
 
       if (getSessionError(payload, user) || !user) {

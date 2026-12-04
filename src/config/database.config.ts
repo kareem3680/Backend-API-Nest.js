@@ -1,34 +1,37 @@
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
+import { MIGRATIONS } from '../database/migrations/index.js';
 
-export const typeOrmConfig = (
-  configService: ConfigService,
-): TypeOrmModuleOptions => {
-  const isProduction = configService.get('NODE_ENV') === 'production';
+type EnvReader = (key: string) => string | undefined;
 
-  if (configService.get('DATABASE_URL')) {
-    return {
-      type: 'postgres',
-      url: configService.get('DATABASE_URL'),
-      autoLoadEntities: true,
-      synchronize: !isProduction,
-      // logging: !isProduction,
-      logging: false,
-      ssl: isProduction ? { rejectUnauthorized: false } : false,
-    };
-  }
+export const postgresConnectionOptions = (env: EnvReader) => {
+  const isProduction = env('NODE_ENV') === 'production';
+  const databaseUrl = env('DATABASE_URL');
+
+  const connection = databaseUrl
+    ? { url: databaseUrl }
+    : {
+        host: env('DB_HOST') ?? 'localhost',
+        port: Number(env('DB_PORT') ?? 5432),
+        username: env('DB_USERNAME') ?? 'postgres',
+        password: env('DB_PASSWORD') ?? 'postgres',
+        database: env('DB_DATABASE') ?? 'Backend',
+      };
 
   return {
-    type: 'postgres',
-    host: configService.get('DB_HOST', 'localhost'),
-    port: configService.get('DB_PORT', 5432),
-    username: configService.get('DB_USERNAME', 'postgres'),
-    password: configService.get('DB_PASSWORD', 'postgres'),
-    database: configService.get('DB_DATABASE', 'Backend'),
-    autoLoadEntities: true,
-    synchronize: !isProduction,
-    // logging: !isProduction,
+    type: 'postgres' as const,
+    ...connection,
+    synchronize: false,
+    migrations: MIGRATIONS,
+    migrationsRun: env('DB_MIGRATIONS_RUN') === 'true',
     logging: false,
     ssl: isProduction ? { rejectUnauthorized: false } : false,
   };
 };
+
+export const typeOrmConfig = (
+  configService: ConfigService,
+): TypeOrmModuleOptions => ({
+  ...postgresConnectionOptions((key) => configService.get<string>(key)),
+  autoLoadEntities: true,
+});
