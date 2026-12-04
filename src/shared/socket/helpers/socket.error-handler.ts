@@ -2,8 +2,8 @@ import { Socket } from 'socket.io';
 import {
   SOCKET_EVENTS,
   SocketErrorMessage,
-} from '../constants/socket.constants';
-import { SocketErrorPayload } from '../interfaces/socket.interface';
+} from '../constants/socket.constants.js';
+import { SocketErrorPayload } from '../interfaces/socket.interface.js';
 
 export function emitSocketError(
   socket: Socket,

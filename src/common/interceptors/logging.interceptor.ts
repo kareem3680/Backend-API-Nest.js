@@ -7,9 +7,9 @@ import {
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { Response } from 'express';
-import { Request as CustomRequest } from '../interfaces/request.interface';
-import { LoggerService } from '../utils/logger.util';
-import { shortenUserAgent } from '../utils/user-agent.util';
+import { Request as CustomRequest } from '../interfaces/request.interface.js';
+import { LoggerService } from '../utils/logger.util.js';
+import { shortenUserAgent } from '../utils/user-agent.util.js';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {

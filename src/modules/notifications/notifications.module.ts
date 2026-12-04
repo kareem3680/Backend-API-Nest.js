@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { NotificationsController } from './notifications.controller';
-import { NotificationsService } from './notifications.service';
-import { NotificationsRepository } from './repository/notifications.repository';
-import { NotificationCache } from './cache/notification.cache';
-import { Notification } from './entities/notification.entity';
-import { UsersRepository } from '../identity/users/repository/users.repository';
-import { User } from '../identity/entities/user.entity';
+import { NotificationsController } from './notifications.controller.js';
+import { NotificationsService } from './notifications.service.js';
+import { NotificationsRepository } from './repository/notifications.repository.js';
+import { NotificationCache } from './cache/notification.cache.js';
+import { Notification } from './entities/notification.entity.js';
+import { UsersRepository } from '../identity/users/repository/users.repository.js';
+import { User } from '../identity/entities/user.entity.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, User])],

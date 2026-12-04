@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Notification } from '../entities/notification.entity';
-import { BaseRepository } from '../../../shared/database/base.repository';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import { NotificationResponseDto } from '../dto/notification-response.dto';
+import { Notification } from '../entities/notification.entity.js';
+import { BaseRepository } from '../../../shared/database/base.repository.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { NotificationResponseDto } from '../dto/notification-response.dto.js';
 
 @Injectable()
 export class NotificationsRepository extends BaseRepository<Notification> {

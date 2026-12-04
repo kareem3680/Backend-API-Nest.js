@@ -1,4 +1,4 @@
-import { SOCKET_ROOM_PREFIXES } from '../constants/socket.constants';
+import { SOCKET_ROOM_PREFIXES } from '../constants/socket.constants.js';
 
 export function getUserRoom(userId: string): string {
   return `${SOCKET_ROOM_PREFIXES.USER}${userId}`;

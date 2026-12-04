@@ -2,11 +2,11 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { AppModule, ObserveInstrument } from './app.module';
+import { AppModule, ObserveInstrument } from './app.module.js';
 import helmet from 'helmet';
 import compression from 'compression';
-import { appConfig } from './config/configuration';
-import { LoggerService } from './common/utils/logger.util';
+import { appConfig } from './config/configuration.js';
+import { LoggerService } from './common/utils/logger.util.js';
 
 const logger = new LoggerService('Bootstrap');
 

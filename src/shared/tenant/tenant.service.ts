@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { Request } from '../../common/interfaces/request.interface';
-import { isGlobalRole } from '../../common/constants';
-import { LoggerService } from '../../common/utils/logger.util';
+import { Request } from '../../common/interfaces/request.interface.js';
+import { isGlobalRole } from '../../common/constants/index.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 export class TenantService {

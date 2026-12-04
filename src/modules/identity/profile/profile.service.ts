@@ -6,10 +6,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
-import { User } from '../entities/user.entity';
-import { UpdateProfileDto } from './dto/update-profile.dto';
-import { ProfileResponseDto } from './dto/profile-response.dto';
-import { LoggerService } from '../../../common/utils/logger.util';
+import { User } from '../entities/user.entity.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ProfileResponseDto } from './dto/profile-response.dto.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
 
 @Injectable()
 export class ProfileService {

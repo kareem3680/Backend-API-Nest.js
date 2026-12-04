@@ -10,7 +10,7 @@ export const typeOrmConfig = (
     return {
       type: 'postgres',
       url: configService.get('DATABASE_URL'),
-      entities: [__dirname + '/../**/*.entity{.ts,.js}'],
+      entities: [import.meta.dirname + '/../**/*.entity{.ts,.js}'],
       synchronize: !isProduction,
       // logging: !isProduction,
       logging: false,
@@ -25,7 +25,7 @@ export const typeOrmConfig = (
     username: configService.get('DB_USERNAME', 'postgres'),
     password: configService.get('DB_PASSWORD', 'postgres'),
     database: configService.get('DB_DATABASE', 'Backend'),
-    entities: [__dirname + '/../**/*.entity{.ts,.js}'],
+    entities: [import.meta.dirname + '/../**/*.entity{.ts,.js}'],
     synchronize: !isProduction,
     // logging: !isProduction,
     logging: false,

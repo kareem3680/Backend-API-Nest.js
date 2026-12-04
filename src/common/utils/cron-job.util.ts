@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { cleanOldLogs } from './log-cleanup.util';
-import { LoggerService } from '../../common/utils/logger.util';
+import { cleanOldLogs } from './log-cleanup.util.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 const logDir = process.env.LOG_PATH || 'logs';
 

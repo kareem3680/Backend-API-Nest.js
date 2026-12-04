@@ -10,19 +10,19 @@ import {
 import { Server } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
-import { SocketRateLimiter } from './socket.rate-limiter';
-import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper';
-import { emitSocketError } from './helpers/socket.error-handler';
+import { SocketRateLimiter } from './socket.rate-limiter.js';
+import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper.js';
+import { emitSocketError } from './helpers/socket.error-handler.js';
 import {
   SOCKET_EVENTS,
   SOCKET_ERROR_MESSAGES,
-} from './constants/socket.constants';
-import { isGlobalRole } from '../../common/constants';
+} from './constants/socket.constants.js';
+import { isGlobalRole } from '../../common/constants/index.js';
 import { JwtService } from '@nestjs/jwt';
-import { UsersRepository } from '../../modules/identity/users/repository/users.repository';
-import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
-import type { AuthenticatedSocket } from './interfaces/socket.interface';
-import { LoggerService } from '../../common/utils/logger.util';
+import { UsersRepository } from '../../modules/identity/users/repository/users.repository.js';
+import { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
+import type { AuthenticatedSocket } from './interfaces/socket.interface.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 @WebSocketGateway({

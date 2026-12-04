@@ -6,7 +6,7 @@ import {
   MaxLength,
   IsIn,
 } from 'class-validator';
-import * as constants from '../../../../common/constants';
+import * as constants from '../../../../common/constants/index.js';
 
 export class CreateCompanyDto {
   @IsString()

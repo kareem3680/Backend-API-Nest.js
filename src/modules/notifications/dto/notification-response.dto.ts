@@ -1,5 +1,5 @@
 import { Expose, Transform } from 'class-transformer';
-import { Notification } from '../entities/notification.entity';
+import { Notification } from '../entities/notification.entity.js';
 
 export class NotificationResponseDto {
   @Expose()

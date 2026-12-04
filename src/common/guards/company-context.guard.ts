@@ -5,9 +5,9 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { isGlobalRole } from '../constants';
-import { Request } from '../interfaces/request.interface';
-import { COMPANY_CONTEXT_KEY } from '../decorators/company-context.decorator';
+import { isGlobalRole } from '../constants/index.js';
+import { Request } from '../interfaces/request.interface.js';
+import { COMPANY_CONTEXT_KEY } from '../decorators/company-context.decorator.js';
 
 @Injectable()
 export class CompanyContextGuard implements CanActivate {

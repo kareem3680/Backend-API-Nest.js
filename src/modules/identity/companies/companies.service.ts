@@ -6,15 +6,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
-import { CompaniesRepository } from './repository/companies.repository';
-import { UsersRepository } from '../users/repository/users.repository';
-import { CreateCompanyDto } from './dto/create-company.dto';
-import { UpdateCompanyDto } from './dto/update-company.dto';
-import { CompanyResponseDto } from './dto/company-response.dto';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { User } from '../entities/user.entity';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import { UserResponseDto } from '../users/dto/user-response.dto';
+import { CompaniesRepository } from './repository/companies.repository.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { CreateCompanyDto } from './dto/create-company.dto.js';
+import { UpdateCompanyDto } from './dto/update-company.dto.js';
+import { CompanyResponseDto } from './dto/company-response.dto.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { User } from '../entities/user.entity.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
 
 @Injectable()
 export class CompaniesService {

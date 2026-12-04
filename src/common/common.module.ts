@@ -1,5 +1,5 @@
 import { Module, Global } from '@nestjs/common';
-import { CronJobUtil } from './utils/cron-job.util';
+import { CronJobUtil } from './utils/cron-job.util.js';
 import { JwtService } from '@nestjs/jwt';
 
 @Global()

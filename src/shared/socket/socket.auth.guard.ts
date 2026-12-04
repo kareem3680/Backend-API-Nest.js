@@ -6,14 +6,14 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UsersRepository } from '../../modules/identity/users/repository/users.repository';
-import { isGlobalRole } from '../../common/constants';
-import { SOCKET_ERROR_MESSAGES } from './constants/socket.constants';
-import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
+import { UsersRepository } from '../../modules/identity/users/repository/users.repository.js';
+import { isGlobalRole } from '../../common/constants/index.js';
+import { SOCKET_ERROR_MESSAGES } from './constants/socket.constants.js';
+import { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
 import {
   AuthenticatedSocket,
   ExtendedHandshake,
-} from './interfaces/socket.interface';
+} from './interfaces/socket.interface.js';
 
 @Injectable()
 export class SocketAuthGuard implements CanActivate {

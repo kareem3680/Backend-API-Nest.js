@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { CompaniesController } from './companies.controller';
-import { CompaniesService } from './companies.service';
-import { CompaniesRepository } from './repository/companies.repository';
-import { UsersRepository } from '../users/repository/users.repository';
-import { Company } from '../entities/company.entity';
-import { User } from '../entities/user.entity';
+import { CompaniesController } from './companies.controller.js';
+import { CompaniesService } from './companies.service.js';
+import { CompaniesRepository } from './repository/companies.repository.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { Company } from '../entities/company.entity.js';
+import { User } from '../entities/user.entity.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Company, User])],

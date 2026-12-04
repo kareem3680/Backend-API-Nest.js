@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { ApiError } from '../exceptions/api-error.exception';
-import { LoggerService } from '../../common/utils/logger.util';
-import { shortenUserAgent } from '../../common/utils/user-agent.util';
+import { ApiError } from '../exceptions/api-error.exception.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
+import { shortenUserAgent } from '../../common/utils/user-agent.util.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {

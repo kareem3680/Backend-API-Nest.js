@@ -1,8 +1,8 @@
 import { Module, Global } from '@nestjs/common';
 import { CacheModule as NestCacheModule } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
-import { CacheService } from './cache.service';
-import { redisConfig } from '../../config/redis.config';
+import { CacheService } from './cache.service.js';
+import { redisConfig } from '../../config/redis.config.js';
 import Keyv from 'keyv';
 import KeyvRedis from '@keyv/redis';
 

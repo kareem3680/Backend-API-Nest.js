@@ -1,10 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import { AppModule } from './app.module';
+import { AppModule } from './app.module.js';
 import { DataSource } from 'typeorm';
-import { User } from './modules/identity/entities/user.entity';
-import { seedConfig } from './config/seed.config';
-import { LoggerService } from './common/utils/logger.util';
+import { User } from './modules/identity/entities/user.entity.js';
+import { seedConfig } from './config/seed.config.js';
+import { LoggerService } from './common/utils/logger.util.js';
 
 const logger = new LoggerService('Seed');
 

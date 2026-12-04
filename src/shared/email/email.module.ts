@@ -1,5 +1,5 @@
 import { Module, Global } from '@nestjs/common';
-import { EmailService } from './email.service';
+import { EmailService } from './email.service.js';
 
 @Global()
 @Module({

@@ -2,8 +2,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
 import type { Cache } from 'cache-manager';
-import { redisConfig } from '../../config/redis.config';
-import { LoggerService } from '../../common/utils/logger.util';
+import { redisConfig } from '../../config/redis.config.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 export class CacheService {

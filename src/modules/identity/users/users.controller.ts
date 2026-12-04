@@ -10,16 +10,16 @@ import {
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { UserResponseDto } from './dto/user-response.dto';
-import { Roles } from '../../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../../common/guards/roles.guard';
-import { CompanyContextGuard } from '../../../common/guards/company-context.guard';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import type { Request } from '../../../common/interfaces/request.interface';
+import { UsersService } from './users.service.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { UserResponseDto } from './dto/user-response.dto.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../../common/guards/roles.guard.js';
+import { CompanyContextGuard } from '../../../common/guards/company-context.guard.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('admin-dashboard')
 @UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)

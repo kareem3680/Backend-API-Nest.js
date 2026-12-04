@@ -8,15 +8,15 @@ import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import * as bcrypt from 'bcryptjs';
 import ms from 'ms';
-import { SignupDto } from './dto/signup.dto';
-import { LoginDto } from './dto/login.dto';
-import { AuthResponseDto } from './dto/auth-response.dto';
-import { UserResponseDto } from '../users/dto/user-response.dto';
-import { UsersRepository } from '../users/repository/users.repository';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { User } from '../entities/user.entity';
-import { jwtConfig } from '../../../config/jwt.config';
+import { SignupDto } from './dto/signup.dto.js';
+import { LoginDto } from './dto/login.dto.js';
+import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { EmailService } from '../../../shared/email/email.service.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { User } from '../entities/user.entity.js';
+import { jwtConfig } from '../../../config/jwt.config.js';
 
 @Injectable()
 export class AuthService {

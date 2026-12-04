@@ -1,16 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
-import { NotificationsRepository } from './repository/notifications.repository';
-import { NotificationCache } from './cache/notification.cache';
-import { CreateNotificationDto } from './dto/create-notification.dto';
-import { NotificationResponseDto } from './dto/notification-response.dto';
-import { PaginationDto } from '../../common/dto/pagination.dto';
-import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto';
-import { SocketGateway } from '../../shared/socket/socket.gateway';
-import { FcmService } from '../../shared/fcm/fcm.service';
-import { LoggerService } from '../../common/utils/logger.util';
-import { UsersRepository } from '../identity/users/repository/users.repository';
-import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants';
+import { NotificationsRepository } from './repository/notifications.repository.js';
+import { NotificationCache } from './cache/notification.cache.js';
+import { CreateNotificationDto } from './dto/create-notification.dto.js';
+import { NotificationResponseDto } from './dto/notification-response.dto.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
+import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
+import { SocketGateway } from '../../shared/socket/socket.gateway.js';
+import { FcmService } from '../../shared/fcm/fcm.service.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
+import { UsersRepository } from '../identity/users/repository/users.repository.js';
+import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants.js';
 
 @Injectable()
 export class NotificationsService {

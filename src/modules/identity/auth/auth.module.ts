@@ -3,14 +3,14 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
-import { JwtStrategy } from './strategies/jwt.strategy';
-import { LocalStrategy } from './strategies/local.strategy';
-import { UsersRepository } from '../users/repository/users.repository';
-import { User } from '../entities/user.entity';
+import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
+import { JwtStrategy } from './strategies/jwt.strategy.js';
+import { LocalStrategy } from './strategies/local.strategy.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { User } from '../entities/user.entity.js';
 import ms from 'ms';
-import { jwtConfig } from '../../../config/jwt.config';
+import { jwtConfig } from '../../../config/jwt.config.js';
 
 @Module({
   imports: [

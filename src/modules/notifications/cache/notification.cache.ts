@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { CacheService } from '../../../shared/cache/cache.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import { NotificationResponseDto } from '../dto/notification-response.dto';
+import { CacheService } from '../../../shared/cache/cache.service.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { NotificationResponseDto } from '../dto/notification-response.dto.js';
 
 @Injectable()
 export class NotificationCache {

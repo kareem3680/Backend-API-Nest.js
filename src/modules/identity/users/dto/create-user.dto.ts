@@ -7,7 +7,7 @@ import {
   Matches,
   IsIn,
 } from 'class-validator';
-import { USER_ROLES, UserRole } from '../../../../common/constants';
+import { USER_ROLES, UserRole } from '../../../../common/constants/index.js';
 
 export class CreateUserDto {
   @IsString()

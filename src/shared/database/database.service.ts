@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { LoggerService } from '../../common/utils/logger.util';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 export class DatabaseService {

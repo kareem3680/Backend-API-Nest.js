@@ -12,8 +12,8 @@ import {
   Unique,
 } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Company } from './company.entity';
-import * as constants from '../../../common/constants';
+import { Company } from './company.entity.js';
+import * as constants from '../../../common/constants/index.js';
 
 @Entity('users')
 @Unique(['companyId', 'jobId'])

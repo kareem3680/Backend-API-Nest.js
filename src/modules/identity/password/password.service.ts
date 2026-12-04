@@ -12,10 +12,10 @@ import { Repository } from 'typeorm';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import ms from 'ms';
-import { User } from '../entities/user.entity';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { jwtConfig } from '../../../config/jwt.config';
+import { User } from '../entities/user.entity.js';
+import { EmailService } from '../../../shared/email/email.service.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { jwtConfig } from '../../../config/jwt.config.js';
 
 @Injectable()
 export class PasswordService {
@@ -230,18 +230,18 @@ export class PasswordService {
 
     const user = await this.userRepository.findOne({
       where: { id: userId },
-      select: [
-        'id',
-        'name',
-        'email',
-        'password',
-        'role',
-        'companyId',
-        'active',
-        'refreshToken',
-        'refreshTokenExpires',
-        'changedPasswordAt',
-      ],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        password: true,
+        role: true,
+        companyId: true,
+        active: true,
+        refreshToken: true,
+        refreshTokenExpires: true,
+        changedPasswordAt: true,
+      },
     });
 
     if (!user) {

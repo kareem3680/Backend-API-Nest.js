@@ -9,16 +9,16 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
-import { NotificationsService } from './notifications.service';
-import { CreateNotificationDto } from './dto/create-notification.dto';
-import { NotificationResponseDto } from './dto/notification-response.dto';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { CompanyContextGuard } from '../../common/guards/company-context.guard';
-import { PaginationDto } from '../../common/dto/pagination.dto';
-import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto';
-import type { Request } from '../../common/interfaces/request.interface';
+import { NotificationsService } from './notifications.service.js';
+import { CreateNotificationDto } from './dto/create-notification.dto.js';
+import { NotificationResponseDto } from './dto/notification-response.dto.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { CompanyContextGuard } from '../../common/guards/company-context.guard.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
+import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
+import type { Request } from '../../common/interfaces/request.interface.js';
 
 @Controller('notifications')
 @UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)

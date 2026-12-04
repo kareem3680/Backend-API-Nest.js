@@ -4,11 +4,11 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
-import { UsersRepository } from '../../users/repository/users.repository';
-import { isGlobalRole } from '../../../../common/constants';
-import { JwtPayload } from '../../../../common/interfaces/jwt-payload.interface';
-import { JwtUserResponseDto } from '../dto/jwt-user-response.dto';
-import { jwtConfig } from '../../../../config/jwt.config';
+import { UsersRepository } from '../../users/repository/users.repository.js';
+import { isGlobalRole } from '../../../../common/constants/index.js';
+import { JwtPayload } from '../../../../common/interfaces/jwt-payload.interface.js';
+import { JwtUserResponseDto } from '../dto/jwt-user-response.dto.js';
+import { jwtConfig } from '../../../../config/jwt.config.js';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {

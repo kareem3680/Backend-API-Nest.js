@@ -1,5 +1,5 @@
 import { Expose, Transform } from 'class-transformer';
-import { Company } from '../../entities/company.entity';
+import { Company } from '../../entities/company.entity.js';
 
 export class CompanyResponseDto {
   @Expose()

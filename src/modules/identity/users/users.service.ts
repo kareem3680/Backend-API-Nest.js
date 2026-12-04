@@ -7,16 +7,16 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
-import { UsersRepository } from './repository/users.repository';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { UserResponseDto } from './dto/user-response.dto';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { isGlobalRole, GLOBAL_ROLES } from '../../../common/constants';
-import { User } from '../entities/user.entity';
-import { Company } from '../entities/company.entity';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
+import { UsersRepository } from './repository/users.repository.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { UserResponseDto } from './dto/user-response.dto.js';
+import { EmailService } from '../../../shared/email/email.service.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { isGlobalRole, GLOBAL_ROLES } from '../../../common/constants/index.js';
+import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 
 @Injectable()
 export class UsersService {

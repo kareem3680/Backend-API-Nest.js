@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
-import { User } from '../../entities/user.entity';
-import { BaseRepository } from '../../../../shared/database/base.repository';
-import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto';
-import { UserResponseDto } from '../dto/user-response.dto';
+import { User } from '../../entities/user.entity.js';
+import { BaseRepository } from '../../../../shared/database/base.repository.js';
+import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
+import { UserResponseDto } from '../dto/user-response.dto.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
@@ -49,20 +49,20 @@ export class UsersRepository extends BaseRepository<User> {
   async findByEmailWithPassword(email: string): Promise<User | null> {
     return this.repository.findOne({
       where: { email },
-      select: [
-        'id',
-        'name',
-        'email',
-        'password',
-        'role',
-        'companyId',
-        'active',
-        'fcmTokens',
-        'refreshToken',
-        'refreshTokenExpires',
-        'changedPasswordAt',
-        'jobId',
-      ],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        password: true,
+        role: true,
+        companyId: true,
+        active: true,
+        fcmTokens: true,
+        refreshToken: true,
+        refreshTokenExpires: true,
+        changedPasswordAt: true,
+        jobId: true,
+      },
     });
   }
 

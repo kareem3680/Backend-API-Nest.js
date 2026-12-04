@@ -3,8 +3,8 @@ import { BadRequestException } from '@nestjs/common';
 import {
   ApiFeaturesOptions,
   FilterOperator,
-} from '../interfaces/api-features-options.interface';
-import { PaginationResult } from '../interfaces/pagination-result.interface';
+} from '../interfaces/api-features-options.interface.js';
+import { PaginationResult } from '../interfaces/pagination-result.interface.js';
 
 export class ApiFeatures<T extends ObjectLiteral> {
   private queryBuilder: SelectQueryBuilder<T>;

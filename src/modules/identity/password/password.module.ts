@@ -5,10 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import {
   PasswordController,
   UpdatePasswordController,
-} from './password.controller';
-import { PasswordService } from './password.service';
-import { User } from '../entities/user.entity';
-import { jwtConfig } from '../../../config/jwt.config';
+} from './password.controller.js';
+import { PasswordService } from './password.service.js';
+import { User } from '../entities/user.entity.js';
+import { jwtConfig } from '../../../config/jwt.config.js';
 
 @Module({
   imports: [

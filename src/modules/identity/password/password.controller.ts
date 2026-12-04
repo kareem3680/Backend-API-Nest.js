@@ -7,14 +7,14 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
-import { PasswordService } from './password.service';
-import { SendResetCodeDto } from './dto/send-reset-code.dto';
-import { VerifyResetCodeDto } from './dto/verify-reset-code.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
-import { UpdatePasswordDto } from './dto/update-password.dto';
-import { Public } from '../../../common/decorators/public.decorator';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
-import type { Request } from '../../../common/interfaces/request.interface';
+import { PasswordService } from './password.service.js';
+import { SendResetCodeDto } from './dto/send-reset-code.dto.js';
+import { VerifyResetCodeDto } from './dto/verify-reset-code.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { UpdatePasswordDto } from './dto/update-password.dto.js';
+import { Public } from '../../../common/decorators/public.decorator.js';
+import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
+import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('forget-password')
 export class PasswordController {

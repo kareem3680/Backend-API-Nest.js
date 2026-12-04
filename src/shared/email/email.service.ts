@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { emailConfig } from '../../config/email.config';
-import { LoggerService } from '../../common/utils/logger.util';
+import { emailConfig } from '../../config/email.config.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 interface SendEmailOptions {
   email: string;
