@@ -5,15 +5,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, FindOptionsWhere } from 'typeorm';
+import { Repository, FindOptionsWhere, EntityManager } from 'typeorm';
+import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { UsersRepository } from './repository/users.repository.js';
+import { userCreatedMessage } from './consumers/welcome-email.consumer.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
-import { EmailService } from '../../../shared/email/email.service.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import {
   isGlobalRole,
@@ -38,7 +39,7 @@ export class UsersService {
 
   constructor(
     private usersRepository: UsersRepository,
-    private emailService: EmailService,
+    private outbox: Outbox<EntityManager>,
     @InjectRepository(Company)
     private companyRepository: Repository<Company>,
     private socketGateway: SocketGateway,
@@ -123,18 +124,12 @@ export class UsersService {
       password: await this.passwordHasher.hash(password),
     };
 
-    const newUser = await this.usersRepository.createUserWithJobId(userData);
-
-    this.emailService
-      .sendEmail({
-        email: newUser.email!,
-        subject: 'Welcome to Backend API!',
-        message:
-          'Your account has been successfully created!\nThank you for joining us.',
-      })
-      .catch((err: Error) =>
-        this.logger.error('Email sending failed', { error: err.message }),
-      );
+    const newUser = await this.usersRepository.createUserWithJobId(
+      userData,
+      (manager, created) =>
+        this.outbox.add(manager, userCreatedMessage(created.id)),
+    );
+    this.outbox.notify();
 
     this.logger.info('User created', {
       userId: newUser.id,

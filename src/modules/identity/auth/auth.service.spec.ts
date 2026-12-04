@@ -11,7 +11,7 @@ import { SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
-import { EmailService } from '../../../shared/email/email.service.js';
+import { Outbox } from '@nestjs/outbox';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
 describe('AuthService tokens', () => {
@@ -69,7 +69,7 @@ describe('AuthService tokens', () => {
     service = new AuthService(
       usersRepository as unknown as UsersRepository,
       tokenService,
-      {} as EmailService,
+      {} as Outbox,
       socketGateway as unknown as SocketGateway,
       hasher,
     );

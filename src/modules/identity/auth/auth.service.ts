@@ -10,12 +10,14 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import * as bcrypt from 'bcryptjs';
+import { Outbox } from '@nestjs/outbox';
+import type { EntityManager } from 'typeorm';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
-import { EmailService } from '../../../shared/email/email.service.js';
+import { userCreatedMessage } from '../users/consumers/welcome-email.consumer.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
@@ -39,7 +41,7 @@ export class AuthService {
   constructor(
     private usersRepository: UsersRepository,
     private tokenService: TokenService,
-    private emailService: EmailService,
+    private outbox: Outbox<EntityManager>,
     private socketGateway: SocketGateway,
     private passwordHasher: PasswordHasher,
   ) {}
@@ -104,24 +106,18 @@ export class AuthService {
     }
 
     const { ...userData } = signupDto;
-    const user = await this.usersRepository.createUserWithJobId({
-      ...userData,
-      password: await this.passwordHasher.hash(signupDto.password),
-      role: 'user',
-    });
+    const user = await this.usersRepository.createUserWithJobId(
+      {
+        ...userData,
+        password: await this.passwordHasher.hash(signupDto.password),
+        role: 'user',
+      },
+      (manager, created) =>
+        this.outbox.add(manager, userCreatedMessage(created.id)),
+    );
+    this.outbox.notify();
 
     const tokens = await this.issueTokens(user);
-
-    this.emailService
-      .sendEmail({
-        email: user.email!,
-        subject: 'Welcome to Backend API!',
-        message:
-          'Your account has been successfully created!\nThank you for joining us.',
-      })
-      .catch((err: Error) =>
-        this.logger.error('Email sending failed', { error: err.message }),
-      );
 
     this.logger.info('User registered successfully', { userId: user.id });
 

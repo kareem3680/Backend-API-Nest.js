@@ -7,7 +7,7 @@ import { UsersService, UserManagementRequester } from './users.service.js';
 import { UsersRepository } from './repository/users.repository.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
-import { EmailService } from '../../../shared/email/email.service.js';
+import { Outbox } from '@nestjs/outbox';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
 // Runs the real policy, so these tests cover the rules the service enforces through it.
@@ -63,7 +63,7 @@ describe('UsersService account management rules', () => {
 
     service = new UsersService(
       usersRepository as unknown as UsersRepository,
-      {} as EmailService,
+      {} as Outbox,
       {} as Repository<Company>,
       socketGateway as unknown as SocketGateway,
       tokenService as unknown as TokenService,

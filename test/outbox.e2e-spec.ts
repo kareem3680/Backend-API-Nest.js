@@ -152,6 +152,65 @@ describe('Outbox delivery (e2e)', () => {
     ).resolves.toBe(0);
   });
 
+  it('sends the welcome email through the outbox after sign-up', async () => {
+    const email = `welcome-${Date.now()}@user.test`;
+
+    const res = await request(ctx.app.getHttpServer())
+      .post(api('/auth/sign-up'))
+      .send({
+        name: 'Welcome',
+        email,
+        password: 'Passw0rd',
+        passwordConfirmation: 'Passw0rd',
+      })
+      .expect(201);
+    const userId = (res.body as { data: { user: { id: string } } }).data.user
+      .id;
+
+    const mail = await waitFor(async () =>
+      ctx.sentEmails.find((sent) => sent.email === email),
+    );
+    expect(mail.subject).toBe('Welcome to Backend API!');
+
+    const stored: { payload: unknown }[] = await ctx.dataSource.query(
+      `SELECT payload FROM nest_outbox.messages WHERE topic = 'user.created' AND payload->>'userId' = $1`,
+      [userId],
+    );
+    expect(stored).toEqual([]);
+  });
+
+  it('queues no welcome email when user creation rolls back', async () => {
+    const suspended = await createCompany(ctx, 'outbox-suspended');
+    await ctx.dataSource
+      .getRepository(Company)
+      .update(suspended.id, { active: false });
+    const { accessToken } = await tokensFor(ctx, superAdmin);
+    const before: { count: string }[] = await ctx.dataSource.query(
+      `SELECT count(*) FROM nest_outbox.messages WHERE topic = 'user.created'`,
+    );
+
+    const res = await request(ctx.app.getHttpServer())
+      .post(api('/admin-dashboard'))
+      .send({
+        name: 'Never',
+        email: `never-${Date.now()}@user.test`,
+        password: 'Passw0rd',
+        passwordConfirmation: 'Passw0rd',
+        role: 'user',
+        companyId: suspended.id,
+      })
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(400);
+    expect((res.body as { message: string }).message).toBe(
+      'Company is suspended or does not exist',
+    );
+
+    const after: { count: string }[] = await ctx.dataSource.query(
+      `SELECT count(*) FROM nest_outbox.messages WHERE topic = 'user.created'`,
+    );
+    expect(after[0].count).toBe(before[0].count);
+  });
+
   it('removes only the given push tokens, for that user only', async () => {
     const repo = ctx.dataSource.getRepository(User);
     await repo.update(userA.id, { fcmTokens: ['a1', 'shared', 'a2'] });

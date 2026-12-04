@@ -10,6 +10,14 @@ interface SendEmailOptions {
   message?: string;
   html?: string;
   from?: string;
+  signal?: AbortSignal;
+}
+
+const SEND_TIMEOUT_MS = 10_000;
+
+/** The provider refused the email (4xx other than 408/429): sending it again would fail too. */
+export class EmailRejectedError extends Error {
+  name = 'EmailRejectedError';
 }
 
 @Injectable()
@@ -67,7 +75,7 @@ export class EmailService {
   }
 
   async sendEmail(options: SendEmailOptions): Promise<boolean> {
-    const { email, subject, message, html, from } = options;
+    const { email, subject, message, html, from, signal } = options;
 
     if (!email) {
       throw new Error('sendEmail: email is required');
@@ -95,6 +103,8 @@ export class EmailService {
             'api-key': this.apiKey,
             'Content-Type': 'application/json',
           },
+          timeout: SEND_TIMEOUT_MS,
+          signal,
         },
       );
       this.logger.info(`Email sent to ${email}`);
@@ -104,6 +114,10 @@ export class EmailService {
         this.logger.error(
           `Email sending failed: ${JSON.stringify(error.response.data)}`,
         );
+        const { status } = error.response;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          throw new EmailRejectedError('Email was rejected by the provider');
+        }
       } else {
         this.logger.error(`Email sending failed: ${(error as Error).message}`, {
           stack: (error as Error).stack,

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { User } from '../../entities/user.entity.js';
 import { Company } from '../../entities/company.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
@@ -17,7 +17,10 @@ export class UsersRepository extends BaseRepository<User> {
     super(repository);
   }
 
-  async createUserWithJobId(userData: Partial<User>): Promise<User> {
+  async createUserWithJobId(
+    userData: Partial<User>,
+    inTransaction?: (manager: EntityManager, user: User) => unknown,
+  ): Promise<User> {
     return this.dataSource.transaction(async (manager) => {
       let jobId: number | null = null;
 
@@ -50,7 +53,9 @@ export class UsersRepository extends BaseRepository<User> {
         jobId,
       });
 
-      return manager.save(user);
+      const saved = await manager.save(user);
+      await inTransaction?.(manager, saved);
+      return saved;
     });
   }
 
