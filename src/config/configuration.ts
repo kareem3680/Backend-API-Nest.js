@@ -17,13 +17,10 @@ export const appConfig = (configService: ConfigService): AppConfig => ({
   throttleLimit: configService.get<number>('THROTTLE_LIMIT', 100),
 });
 
-export default registerAs(
-  'app',
-  (): AppConfig => ({
-    nodeEnv: process.env.NODE_ENV || 'development',
-    port: parseInt(process.env.PORT || '8000', 10),
-    allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
-    throttleTtl: parseInt(process.env.THROTTLE_TTL || '60000', 10),
-    throttleLimit: parseInt(process.env.THROTTLE_LIMIT || '100', 10),
-  }),
-);
+export default registerAs('app', (): AppConfig => ({
+  nodeEnv: process.env.NODE_ENV || 'development',
+  port: parseInt(process.env.PORT || '8000', 10),
+  allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
+  throttleTtl: parseInt(process.env.THROTTLE_TTL || '60000', 10),
+  throttleLimit: parseInt(process.env.THROTTLE_LIMIT || '100', 10),
+}));

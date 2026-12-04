@@ -13,11 +13,8 @@ export const jwtConfig = (configService: ConfigService): JwtConfig => ({
   refreshExpiresIn: configService.get<string>('JWT_REFRESH_EXPIRE', '30d'),
 });
 
-export default registerAs(
-  'jwt',
-  (): JwtConfig => ({
-    secret: process.env.JWT_SECRET || 'default-secret-change-me',
-    accessExpiresIn: process.env.JWT_ACCESS_EXPIRE || '15m',
-    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRE || '30d',
-  }),
-);
+export default registerAs('jwt', (): JwtConfig => ({
+  secret: process.env.JWT_SECRET || 'default-secret-change-me',
+  accessExpiresIn: process.env.JWT_ACCESS_EXPIRE || '15m',
+  refreshExpiresIn: process.env.JWT_REFRESH_EXPIRE || '30d',
+}));

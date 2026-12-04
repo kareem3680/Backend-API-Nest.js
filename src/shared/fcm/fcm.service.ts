@@ -8,7 +8,10 @@ import {
 } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { fcmConfig } from '../../config/fcm.config.js';
-import { FCM_ERROR_MESSAGES, FCM_BATCH_SIZE } from './constants/fcm.constants.js';
+import {
+  FCM_ERROR_MESSAGES,
+  FCM_BATCH_SIZE,
+} from './constants/fcm.constants.js';
 import {
   FcmSendResult,
   FcmBatchResult,
