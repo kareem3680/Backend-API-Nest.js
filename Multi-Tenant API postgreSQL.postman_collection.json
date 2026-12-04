@@ -80,9 +80,54 @@
                 "auth",
                 "refresh"
               ]
-            }
+            },
+            "description": "Spends the refresh token and returns a new pair. Keep the new `refreshToken`: each refresh token works once, and sending a used one again ends that sign-in (401), so the user has to log in again."
           },
-          "response": []
+          "response": [
+            {
+              "name": "Rotated tokens",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{REFRESH_TOKEN}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{MainHost}}/api/v1/auth/refresh",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"accessToken\": \"<JWT access token>\",\n    \"refreshToken\": \"<new opaque refresh token>\",\n    \"expiresIn\": 900\n  }\n}"
+            }
+          ]
         },
         {
           "name": "Sign-Up",
@@ -92,11 +137,12 @@
               "script": {
                 "exec": [
                   "let response = pm.response.json();",
-                  "let accessToken = response.accessToken;",
-                  "pm.environment.set(\"JWT\", accessToken);",
                   "",
-                  "let refreshToken = response.refreshToken;",
-                  "pm.environment.set(\"REFRESH_TOKEN\", refreshToken);"
+                  "let accessToken = response?.data?.accessToken;",
+                  "if (accessToken) pm.environment.set(\"JWT\", accessToken);",
+                  "",
+                  "let refreshToken = response?.data?.refreshToken;",
+                  "if (refreshToken) pm.environment.set(\"REFRESH_TOKEN\", refreshToken);"
                 ],
                 "type": "text/javascript",
                 "packages": {},
@@ -177,7 +223,8 @@
                 "auth",
                 "log-in"
               ]
-            }
+            },
+            "description": "Starts a new session: other devices stay signed in. Tokens issued before the move to @nestjs/authentication are no longer accepted, so every user signs in again once after that deploy."
           },
           "response": []
         },
@@ -221,7 +268,8 @@
                 "auth",
                 "log-out"
               ]
-            }
+            },
+            "description": "Ends every session of the signed-in user on all devices: all refresh tokens are revoked, the user's WebSocket connections are closed and their FCM tokens are cleared."
           },
           "response": []
         },
@@ -374,7 +422,8 @@
                 "v1",
                 "update-password"
               ]
-            }
+            },
+            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
           },
           "response": []
         }
@@ -585,7 +634,8 @@
                 "forget-password",
                 "reset-password"
               ]
-            }
+            },
+            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
           },
           "response": []
         }
