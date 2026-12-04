@@ -77,3 +77,32 @@ describe('Rate limits (e2e)', () => {
     await request(server()).get('/ready').set(client).expect(200);
   });
 });
+
+describe('Global rate limit from the environment (e2e)', () => {
+  let ctx: E2eContext;
+
+  beforeAll(async () => {
+    process.env.THROTTLE_TTL = '1000';
+    process.env.THROTTLE_LIMIT = '3';
+    ctx = await createE2eApp();
+  });
+
+  afterAll(async () => {
+    delete process.env.THROTTLE_TTL;
+    delete process.env.THROTTLE_LIMIT;
+    await ctx?.app.close();
+  });
+
+  it('lets a client in again once the window has passed', async () => {
+    const welcome = () => request(ctx.app.getHttpServer()).get('/api/v1');
+
+    for (let i = 0; i < 3; i++) {
+      await welcome().expect(200);
+    }
+    const blocked = await welcome().expect(429);
+    expect(Number(blocked.headers['retry-after'])).toBeLessThanOrEqual(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await welcome().expect(200);
+  });
+});
