@@ -366,7 +366,7 @@ Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, 
 
 # Running with Docker
 
-The `Dockerfile` builds a production image on Node.js 26 (the version `package.json` requires): production dependencies only, run as the non-root `node` user, no `.env` inside, with a health check on `/health`. Configure it with environment variables; `NODE_ENV=production` is set in the image, and the database connection then requires TLS. Pass the commit for release tracking in Observe:
+The `Dockerfile` builds a production image on Node.js 26 (the version `package.json` requires): production dependencies only, run as the non-root `node` user, no `.env` inside, with a health check on `/health`. Configure it with environment variables; `NODE_ENV=production` is set in the image, so the database connection uses TLS and verifies the server certificate: set `DB_SSL_CA` to your provider's CA certificate when it is not publicly trusted (Supabase: Project Settings > Database > SSL Configuration). `DATABASE_URL` must not contain `sslmode` or other TLS parameters; the app refuses to start if it does. Pass the commit for release tracking in Observe:
 
 ```bash
 docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t api-postgre-sql .
@@ -382,7 +382,7 @@ docker compose run --rm --no-deps app node dist/seed.js   # creates the local su
 docker compose down        # add -v to delete the local data
 ```
 
-`LOCAL_APP_PORT` changes the published port and `LOCAL_ALLOWED_ORIGINS` the allowed browser origins. The stack runs the app with `NODE_ENV=development`, because the local PostgreSQL has no TLS.
+`LOCAL_APP_PORT` changes the published port and `LOCAL_ALLOWED_ORIGINS` the allowed browser origins. The stack runs the app with `NODE_ENV=development`; the local PostgreSQL has no TLS (`DB_SSL` is off outside production).
 
 ---
 

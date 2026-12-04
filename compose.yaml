@@ -6,7 +6,7 @@ x-app: &app
   build: .
   image: api-postgre-sql:local
   environment:
-    &app-env # development: the local database has no TLS, which production mode requires.
+    # development: readable logs and error details for local work; the local database has no TLS.
     NODE_ENV: development
     PORT: '8000'
     DATABASE_URL: postgres://app:app@postgres:5432/app
