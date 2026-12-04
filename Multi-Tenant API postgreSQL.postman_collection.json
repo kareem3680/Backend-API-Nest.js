@@ -1,7 +1,7 @@
 {
   "info": {
-    "_postman_id": "c563b9ec-339e-40df-89c7-1919dcb01620",
-    "name": "Backend - API - Nest.js",
+    "_postman_id": "e614fb7a-f727-4556-9cbc-c84d13285fba",
+    "name": "Multi-Tenant API postgreSQL",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "38670371"
   },
@@ -222,6 +222,7 @@
                   "value": "application/json"
                 }
               ],
+              "cookie": [],
               "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"accessToken\": \"<JWT access token>\",\n    \"refreshToken\": \"<new opaque refresh token>\",\n    \"expiresIn\": 900\n  }\n}"
             }
           ]
@@ -743,6 +744,17 @@
       "item": [
         {
           "name": "Create Company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"companyId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -782,21 +794,21 @@
               ]
             }
           },
-          "response": [],
+          "response": []
+        },
+        {
+          "name": "Create User In Company",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"companyId\", id);\n}"
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Create User In Company",
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -836,18 +848,7 @@
               ]
             }
           },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
-                ]
-              }
-            }
-          ]
+          "response": []
         },
         {
           "name": "Get All Companies",
@@ -1226,6 +1227,17 @@
       "item": [
         {
           "name": "Create User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1265,18 +1277,7 @@
               ]
             }
           },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
-                ]
-              }
-            }
-          ]
+          "response": []
         },
         {
           "name": "Get All Users",
@@ -1522,6 +1523,17 @@
       "item": [
         {
           "name": "Create Notification (DB only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1561,7 +1573,10 @@
               ]
             }
           },
-          "response": [],
+          "response": []
+        },
+        {
+          "name": "Send Notification",
           "event": [
             {
               "listen": "test",
@@ -1572,10 +1587,7 @@
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Send Notification",
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1616,18 +1628,7 @@
               ]
             }
           },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
-                ]
-              }
-            }
-          ]
+          "response": []
         },
         {
           "name": "Get All Notifications",
@@ -1870,18 +1871,15 @@
   "variable": [
     {
       "key": "companyId",
-      "value": "",
-      "type": "string"
+      "value": ""
     },
     {
       "key": "userId",
-      "value": "",
-      "type": "string"
+      "value": ""
     },
     {
       "key": "notificationId",
-      "value": "",
-      "type": "string"
+      "value": ""
     }
   ]
 }
