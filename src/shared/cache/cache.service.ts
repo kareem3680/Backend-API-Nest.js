@@ -77,6 +77,11 @@ export class CacheService {
     }
   }
 
+  // Unlike the methods above, lets a Redis failure through: the readiness check reports it.
+  async ping(): Promise<void> {
+    await this.cacheManager.set(this.buildKey('ping', 'health'), true, 10_000);
+  }
+
   async wrap<T>(
     key: string,
     fetchFn: () => Promise<T>,

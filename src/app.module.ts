@@ -21,6 +21,7 @@ import { SocketModule } from './shared/socket/socket.module.js';
 import { FcmModule } from './shared/fcm/fcm.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { HealthModule } from './shared/health/health.module.js';
 import configuration, { appConfig } from './config/configuration.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -79,6 +80,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     FcmModule,
     IdentityModule,
     NotificationsModule,
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [

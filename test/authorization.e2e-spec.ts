@@ -52,6 +52,12 @@ const PUBLIC_ROUTES: [Method, string][] = [
   ['put', '/forget-password/reset-password'],
 ];
 
+// Liveness and readiness probes, served outside /api/v1.
+const UNVERSIONED_PUBLIC_ROUTES: [Method, string][] = [
+  ['get', '/health'],
+  ['get', '/ready'],
+];
+
 const PROTECTED_ROUTES: RouteCase[] = [
   { method: 'patch', path: '/update-password', expected: SIGNED_IN },
   { method: 'get', path: '/profile/me', expected: SIGNED_IN },
@@ -157,6 +163,13 @@ describe('Authorization (e2e)', () => {
     expect(res.status).toBeLessThan(500);
   });
 
+  it.each(UNVERSIONED_PUBLIC_ROUTES)(
+    '%s %s is open to guests',
+    async (method, path) => {
+      await request(ctx.app.getHttpServer())[method](path).expect(200);
+    },
+  );
+
   describe.each(PROTECTED_ROUTES)(
     '$method $path',
     ({ method, path, expected }) => {
@@ -189,6 +202,7 @@ describe('Authorization (e2e)', () => {
       route.replaceAll(id, ':param').replace(/:[A-Za-z]+/g, ':param');
     const covered = [
       ...PUBLIC_ROUTES.map(([method, path]) => `${method} ${api(path)}`),
+      ...UNVERSIONED_PUBLIC_ROUTES.map(([method, path]) => `${method} ${path}`),
       ...PROTECTED_ROUTES.map(({ method, path }) => `${method} ${api(path)}`),
     ].map(normalize);
 
@@ -209,7 +223,7 @@ describe('Authorization (e2e)', () => {
         : [],
     );
 
-    expect(served).toHaveLength(32);
+    expect(served).toHaveLength(34);
     expect(new Set(covered)).toEqual(new Set(served));
   });
 });

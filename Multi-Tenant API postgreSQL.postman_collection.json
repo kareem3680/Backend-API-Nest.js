@@ -30,6 +30,103 @@
       ]
     },
     {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{MainHost}}/health",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Public, outside /api/v1. Checks only that the process answers; never touches the database. 503 while shutting down."
+          },
+          "response": [
+            {
+              "name": "Liveness (200)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{MainHost}}/health",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"checks\": {}\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{MainHost}}/ready",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "Public, outside /api/v1. 200 when the database answers (cache \"degraded\" without Redis); 503 when the database is down or while shutting down."
+          },
+          "response": [
+            {
+              "name": "Readiness (200)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{MainHost}}/ready",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "ready"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"checks\": {\n      \"database\": \"up\",\n      \"cache\": \"up\"\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Identity",
       "item": [
         {

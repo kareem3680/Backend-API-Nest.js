@@ -14,6 +14,9 @@ export const COMPANY_LEGAL_STATES = [
   'under-liquidation',
 ] as const;
 
+// Liveness and readiness probes: served outside /api/v1, kept out of request logs and traces.
+export const HEALTH_PATHS = ['/health', '/ready'];
+
 export type CompanyLegalState = (typeof COMPANY_LEGAL_STATES)[number];
 
 export const isGlobalRole = (role: string): role is GlobalRole => {

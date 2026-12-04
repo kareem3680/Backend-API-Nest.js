@@ -10,6 +10,7 @@ import { Response } from 'express';
 import { Request as CustomRequest } from '../interfaces/request.interface.js';
 import { LoggerService } from '../utils/logger.util.js';
 import { requestPath } from '../utils/request-path.util.js';
+import { HEALTH_PATHS } from '../constants/index.js';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -25,6 +26,9 @@ export class LoggingInterceptor implements NestInterceptor {
     const response = ctx.getResponse<Response>();
     const { method } = request;
     const path = requestPath(request.url);
+    if (HEALTH_PATHS.includes(path)) {
+      return next.handle();
+    }
     const user = request.user;
     const startTime = Date.now();
 

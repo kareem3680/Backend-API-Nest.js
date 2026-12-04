@@ -9,6 +9,8 @@ import { configureApp } from './app.setup.js';
 
 const logger = new LoggerService('Bootstrap');
 const CRASH_SHUTDOWN_TIMEOUT_MS = 5000;
+// Longer than a load balancer's idle timeout (60 s on AWS ALB), so it never reuses a connection Node has closed.
+const KEEP_ALIVE_TIMEOUT_MS = 65_000;
 
 let app: NestExpressApplication | undefined;
 let crashing = false;
@@ -32,6 +34,9 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   await app.listen(config.port);
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.headersTimeout = KEEP_ALIVE_TIMEOUT_MS + 1000;
   logger.info(`Environment: ${config.nodeEnv}`);
   logger.info(`Server running on port ${config.port}`);
 }

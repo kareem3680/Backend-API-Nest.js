@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import type { ObserveOptions } from '@nestjs/observe';
 import type { Request } from '../common/interfaces/request.interface.js';
+import { HEALTH_PATHS } from '../common/constants/index.js';
 
 export const OBSERVE_SERVICE_ID = 'api-postgre-sql';
 
@@ -22,6 +23,7 @@ export const observeOptions = (config: ConfigService): ObserveOptions => {
     forwardLogs: true,
     skipSpans: SKIPPED_SPAN_STATUSES,
     http: {
+      ignore: HEALTH_PATHS,
       tags,
       // The agent accepts undefined for anonymous requests; only the user's UUID is reported.
       getUserId: (req: Request) => req.user?.id as string,
