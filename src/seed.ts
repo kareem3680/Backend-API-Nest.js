@@ -31,7 +31,7 @@ async function seed(): Promise<void> {
     });
 
     await userRepository.save(superAdmin);
-    logger.info(`Super Admin created: ${config.superAdminEmail}`);
+    logger.info('Super Admin created', { userId: superAdmin.id });
   } else {
     logger.info('Super Admin already exists');
   }

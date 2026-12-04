@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { BaseWsExceptionFilter } from '@nestjs/websockets';
 import { ApiError } from '../exceptions/api-error.exception.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
-import { shortenUserAgent } from '../../common/utils/user-agent.util.js';
+import { requestPath } from '../../common/utils/request-path.util.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -63,8 +63,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const isDevelopment =
       this.configService.get<string>('NODE_ENV') === 'development';
 
-    const clientInfo = shortenUserAgent(request.get('user-agent'));
-    const logMessage = `${request.method} ${request.url} ${statusCode} - ${message} - ${request.ip} ${clientInfo}`;
+    const logMessage = `${request.method} ${requestPath(request.url)} ${statusCode} - ${message}`;
     if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(logMessage, { stack: errorStack });
     } else {

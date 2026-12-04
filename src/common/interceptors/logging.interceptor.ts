@@ -9,7 +9,7 @@ import { tap } from 'rxjs/operators';
 import { Response } from 'express';
 import { Request as CustomRequest } from '../interfaces/request.interface.js';
 import { LoggerService } from '../utils/logger.util.js';
-import { shortenUserAgent } from '../utils/user-agent.util.js';
+import { requestPath } from '../utils/request-path.util.js';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -23,8 +23,8 @@ export class LoggingInterceptor implements NestInterceptor {
     const ctx = context.switchToHttp();
     const request = ctx.getRequest<CustomRequest>();
     const response = ctx.getResponse<Response>();
-    const { method, url, ip } = request;
-    const clientInfo = shortenUserAgent(request.get('user-agent'));
+    const { method } = request;
+    const path = requestPath(request.url);
     const user = request.user;
     const startTime = Date.now();
 
@@ -34,14 +34,14 @@ export class LoggingInterceptor implements NestInterceptor {
           const duration = Date.now() - startTime;
           const userId = user?.id || 'unauthenticated';
           this.logger.info(
-            `${method} ${url} ${response.statusCode} ${duration}ms - ${ip} ${clientInfo} ${userId}`,
+            `${method} ${path} ${response.statusCode} ${duration}ms - ${userId}`,
           );
         },
         error: (error: Error) => {
           const duration = Date.now() - startTime;
           const status = (error as { status?: number }).status || 500;
           this.logger.error(
-            `${method} ${url} ${status} ${duration}ms - ${ip} ${clientInfo} - ${error.message}`,
+            `${method} ${path} ${status} ${duration}ms - ${error.message}`,
           );
         },
       }),

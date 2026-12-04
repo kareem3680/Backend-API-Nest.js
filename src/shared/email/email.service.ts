@@ -107,14 +107,16 @@ export class EmailService {
           signal,
         },
       );
-      this.logger.info(`Email sent to ${email}`);
+      this.logger.info('Email sent', { subject });
       return true;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response) {
-        this.logger.error(
-          `Email sending failed: ${JSON.stringify(error.response.data)}`,
-        );
-        const { status } = error.response;
+        // The provider's message can quote the recipient address, so only its status and code are logged.
+        const { status, data } = error.response;
+        this.logger.error('Email sending failed', {
+          status,
+          code: (data as { code?: unknown } | undefined)?.code,
+        });
         if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
           throw new EmailRejectedError('Email was rejected by the provider');
         }
