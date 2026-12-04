@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
 import type { Cache } from 'cache-manager';
+import type KeyvRedis from '@keyv/redis';
 import { redisConfig } from '../../config/redis.config.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 
@@ -25,16 +26,55 @@ export class CacheService {
     return `${this.envPrefix}:${nsPart}${key}`;
   }
 
+  private get redisStore() {
+    return this.cacheManager.stores[0];
+  }
+
+  // cache-manager and Keyv turn Redis failures into misses, so Redis itself is asked.
+  async ping(): Promise<void> {
+    const client = await (
+      this.redisStore.store as KeyvRedis<unknown>
+    ).getClient();
+    await client.ping();
+  }
+
+  private async read<T>(fullKey: string): Promise<T | null> {
+    const value = await this.cacheManager.get<T>(fullKey);
+    if (value !== null && value !== undefined) {
+      this.logger.debug(`Cache HIT: ${fullKey}`);
+      return value;
+    }
+    this.logger.debug(`Cache MISS: ${fullKey}`);
+    return null;
+  }
+
+  // For values a security check depends on: while Redis is unavailable these throw instead of
+  // reading a miss or dropping the write.
+  async getOrFail<T>(key: string, namespace?: string): Promise<T | null> {
+    await this.ping();
+    return this.read<T>(this.buildKey(key, namespace));
+  }
+
+  async setOrFail(
+    key: string,
+    value: unknown,
+    ttl: number,
+    namespace?: string,
+  ): Promise<void> {
+    await this.ping();
+    const written = await this.redisStore.set(
+      this.buildKey(key, namespace),
+      value,
+      ttl * 1000,
+    );
+    if (!written) {
+      throw new Error('Cache write failed');
+    }
+  }
+
   async get<T>(key: string, namespace?: string): Promise<T | null> {
     try {
-      const fullKey = this.buildKey(key, namespace);
-      const value = await this.cacheManager.get<T>(fullKey);
-      if (value !== null && value !== undefined) {
-        this.logger.debug(`Cache HIT: ${fullKey}`);
-        return value;
-      }
-      this.logger.debug(`Cache MISS: ${fullKey}`);
-      return null;
+      return await this.read<T>(this.buildKey(key, namespace));
     } catch (error) {
       this.logger.error(`Cache get error: ${key}`, {
         stack: (error as Error).stack,
@@ -75,11 +115,6 @@ export class CacheService {
       });
       return false;
     }
-  }
-
-  // Unlike the methods above, lets a Redis failure through: the readiness check reports it.
-  async ping(): Promise<void> {
-    await this.cacheManager.set(this.buildKey('ping', 'health'), true, 10_000);
   }
 
   async wrap<T>(

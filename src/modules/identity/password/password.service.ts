@@ -69,7 +69,9 @@ export class PasswordService {
     }
 
     const attemptsKey = this.attemptsKey(user.id);
-    const attempts = (await this.cacheService.get<number>(attemptsKey)) ?? 0;
+    // Fails closed: without Redis the attempt limit cannot be enforced, so no code is checked.
+    const attempts =
+      (await this.cacheService.getOrFail<number>(attemptsKey)) ?? 0;
 
     if (
       attempts >= MAX_VERIFY_ATTEMPTS ||
@@ -84,7 +86,7 @@ export class PasswordService {
           userId: user.id,
         });
       } else {
-        await this.cacheService.set(
+        await this.cacheService.setOrFail(
           attemptsKey,
           failedAttempts,
           RESET_CODE_TTL_MS / 1000,

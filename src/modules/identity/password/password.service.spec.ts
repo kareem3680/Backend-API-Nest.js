@@ -12,6 +12,10 @@ import { sha256Hex } from '../../../common/utils/token-hash.util.js';
 describe('PasswordService reset flow', () => {
   let users: Map<string, User>;
   let cache: Map<string, unknown>;
+  let cacheService: Record<
+    'getOrFail' | 'setOrFail' | 'del',
+    ReturnType<typeof vi.fn>
+  >;
   let emailService: { sendEmail: ReturnType<typeof vi.fn> };
   let service: PasswordService;
 
@@ -46,11 +50,13 @@ describe('PasswordService reset flow', () => {
       ),
       save: vi.fn((user: User) => Promise.resolve(user)),
     };
-    const cacheService = {
-      get: vi.fn((key: string) => Promise.resolve(cache.get(key) ?? null)),
-      set: vi.fn((key: string, value: unknown) => {
+    cacheService = {
+      getOrFail: vi.fn((key: string) =>
+        Promise.resolve(cache.get(key) ?? null),
+      ),
+      setOrFail: vi.fn((key: string, value: unknown) => {
         cache.set(key, value);
-        return Promise.resolve(true);
+        return Promise.resolve();
       }),
       del: vi.fn((key: string) => Promise.resolve(cache.delete(key))),
     };
@@ -131,6 +137,17 @@ describe('PasswordService reset flow', () => {
     await expect(
       service.verifyResetCode('a@example.com', '123456'),
     ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('checks no code while the attempt counter is unavailable', async () => {
+    const user = buildUser('a@example.com', pendingCode('123456'));
+    users.set(user.email!, user);
+    cacheService.getOrFail.mockRejectedValue(new Error('Redis down'));
+
+    await expect(
+      service.verifyResetCode('a@example.com', '123456'),
+    ).rejects.toThrow('Redis down');
+    expect(user.passwordResetCodeVerified).toBe(false);
   });
 
   it('verifies the right code for the right email', async () => {

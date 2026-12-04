@@ -1,10 +1,14 @@
 import { Module, Global } from '@nestjs/common';
 import { CacheModule as NestCacheModule } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
+import { createKeyv } from '@keyv/redis';
 import { CacheService } from './cache.service.js';
 import { redisConfig } from '../../config/redis.config.js';
-import Keyv from 'keyv';
-import KeyvRedis from '@keyv/redis';
+import { LoggerService } from '../../common/utils/logger.util.js';
+
+const MAX_RECONNECT_DELAY_MS = 5000;
+// How long a cache call waits for Redis to (re)connect before it falls back to the database.
+const CONNECT_WAIT_MS = 250;
 
 @Global()
 @Module({
@@ -13,10 +17,26 @@ import KeyvRedis from '@keyv/redis';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const config = redisConfig(configService);
-        const store = new Keyv({
-          store: new KeyvRedis(config.url),
-        });
-        return { store };
+        const logger = new LoggerService(CacheService.name);
+        // While Redis is down, commands do not queue and a call waits at most CONNECT_WAIT_MS,
+        // so CacheService falls back to the database.
+        const redis = createKeyv(
+          {
+            url: config.url,
+            disableOfflineQueue: true,
+            socket: {
+              connectTimeout: Number(config.connectTimeout),
+              reconnectStrategy: (retries: number) =>
+                Math.min(retries * 200, MAX_RECONNECT_DELAY_MS),
+            },
+          },
+          { throwOnErrors: true, connectionTimeout: CONNECT_WAIT_MS },
+        );
+        // Without a listener, a dropped connection's error event crashes the process.
+        redis.on('error', (error: Error) =>
+          logger.warn('Redis unavailable', { error: error.message }),
+        );
+        return { stores: [redis] };
       },
     }),
   ],
