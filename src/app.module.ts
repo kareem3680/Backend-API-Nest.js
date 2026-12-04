@@ -6,11 +6,13 @@ import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { jwtConfig } from './config/jwt.config.js';
+import { observeOptions } from './config/observe.config.js';
 import { HttpThrottlerGuard } from './common/guards/http-throttler.guard.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { DatabaseModule } from './shared/database/database.module.js';
+import { ObservabilityModule } from './shared/observability/observability.module.js';
 import { OutboxStoreModule } from './shared/outbox/outbox-store.module.js';
 import { LockStoreModule } from './shared/locks/lock-store.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
@@ -28,6 +30,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    // First, so it shuts down last and still reports work that finishes during shutdown.
+    ObserveModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: observeOptions,
+    }),
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
@@ -63,6 +70,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       },
     }),
     DatabaseModule,
+    ObservabilityModule,
     OutboxStoreModule,
     LockStoreModule,
     CacheModule,
@@ -71,11 +79,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     FcmModule,
     IdentityModule,
     NotificationsModule,
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
-      serviceId: 'api-postgre-sql',
-    }),
   ],
   controllers: [AppController],
   providers: [

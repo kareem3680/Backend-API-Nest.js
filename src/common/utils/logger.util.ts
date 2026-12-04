@@ -1,13 +1,6 @@
 import { createLogger, format, transports, Logger } from 'winston';
-import * as path from 'path';
-import * as fs from 'fs';
 
-const { combine, printf, timestamp } = format;
-
-const logDir = process.env.LOG_PATH || 'logs';
-if (!fs.existsSync(logDir)) {
-  fs.mkdirSync(logDir, { recursive: true });
-}
+const { combine, json, printf, timestamp } = format;
 
 let lastTimestampAt: number | undefined;
 
@@ -109,12 +102,16 @@ function buildNestMessage(entry: LogEntry, colored: boolean): string {
   return `${pidMessage}${formattedDate} ${formattedLogLevel} ${contextMessage}${output}${timestampDiff}`;
 }
 
-const nestFileFormat = printf((info) =>
-  buildNestMessage(info as unknown as LogEntry, false),
+const colored = Boolean(process.stdout.isTTY);
+const readableFormat = printf((info) =>
+  buildNestMessage(info as unknown as LogEntry, colored),
 );
-const nestConsoleFormat = printf((info) =>
-  buildNestMessage(info as unknown as LogEntry, true),
-);
+
+// Production writes one JSON object per line to stdout for the platform and NestJS Observe (forwardLogs).
+const lineFormat =
+  process.env.NODE_ENV === 'production'
+    ? combine(timestamp(), json())
+    : combine(timestamp(), readableFormat);
 
 export class LoggerService {
   private logger: Logger;
@@ -122,20 +119,10 @@ export class LoggerService {
 
   constructor(topic: string) {
     this.topic = topic;
-    const filename = path.join(logDir, `${topic}.log`);
-
     this.logger = createLogger({
       level: process.env.LOG_LEVEL || 'info',
-      format: combine(timestamp(), nestFileFormat),
-      transports: [
-        new transports.Console({
-          format: combine(timestamp(), nestConsoleFormat),
-        }),
-        new transports.File({
-          filename,
-          format: combine(timestamp(), nestFileFormat),
-        }),
-      ],
+      format: lineFormat,
+      transports: [new transports.Console()],
     });
   }
 
@@ -163,5 +150,3 @@ export class LoggerService {
     });
   }
 }
-
-export { logDir };

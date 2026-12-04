@@ -1,6 +1,3 @@
-import { tmpdir } from 'os';
-import { join } from 'path';
-
 Object.assign(process.env, {
   NODE_ENV: 'test',
   DATABASE_URL:
@@ -15,7 +12,6 @@ Object.assign(process.env, {
   FIREBASE_PROJECT_ID: '',
   FIREBASE_CLIENT_EMAIL: '',
   FIREBASE_PRIVATE_KEY: '',
-  LOG_PATH: join(tmpdir(), 'api-postgre-sql-e2e-logs'),
   LOG_LEVEL: 'error',
 });
 

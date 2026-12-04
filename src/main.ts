@@ -1,3 +1,4 @@
+import { ConsoleLogger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -7,14 +8,21 @@ import { LoggerService } from './common/utils/logger.util.js';
 import { configureApp } from './app.setup.js';
 
 const logger = new LoggerService('Bootstrap');
+const CRASH_SHUTDOWN_TIMEOUT_MS = 5000;
+
+let app: NestExpressApplication | undefined;
+let crashing = false;
 
 async function bootstrap(): Promise<void> {
   const isProduction = process.env.NODE_ENV === 'production';
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: isProduction
-      ? ['error', 'warn', 'log']
-      : ['error', 'warn', 'log', 'debug', 'verbose'],
+  app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: new ConsoleLogger({
+      json: isProduction,
+      logLevels: isProduction
+        ? ['fatal', 'error', 'warn', 'log']
+        : ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'],
+    }),
     instrument: ObserveInstrument,
   });
 
@@ -28,19 +36,29 @@ async function bootstrap(): Promise<void> {
   logger.info(`Server running on port ${config.port}`);
 }
 
-process.on('unhandledRejection', (reason: unknown) => {
-  logger.error(
-    `Unhandled Rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
-  );
-  process.exit(1);
-});
+// Closes the app (connections, outbox relay, Observe's final flush) before exiting; a hung close is cut off.
+function exitAfterCrash(kind: string, reason: unknown): void {
+  const error = reason instanceof Error ? reason : new Error(String(reason));
+  logger.error(`${kind}: ${error.message}`, { stack: error.stack });
+  if (crashing) {
+    return;
+  }
+  crashing = true;
 
-process.on('uncaughtException', (error: Error) => {
-  logger.error(`Uncaught Exception: ${error.message}`, { stack: error.stack });
-  process.exit(1);
-});
+  setTimeout(() => process.exit(1), CRASH_SHUTDOWN_TIMEOUT_MS).unref();
+  (app ? app.close() : Promise.resolve())
+    .catch((closeError: Error) =>
+      logger.error(`Shutdown after crash failed: ${closeError.message}`),
+    )
+    .finally(() => process.exit(1));
+}
 
-bootstrap().catch((error: Error) => {
-  logger.error(`Bootstrap failed: ${error.message}`, { stack: error.stack });
-  process.exit(1);
-});
+process.on('unhandledRejection', (reason: unknown) =>
+  exitAfterCrash('Unhandled Rejection', reason),
+);
+
+process.on('uncaughtException', (error: Error) =>
+  exitAfterCrash('Uncaught Exception', error),
+);
+
+bootstrap().catch((error: Error) => exitAfterCrash('Bootstrap failed', error));
