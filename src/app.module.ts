@@ -12,6 +12,7 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { DatabaseModule } from './shared/database/database.module.js';
 import { OutboxStoreModule } from './shared/outbox/outbox-store.module.js';
+import { LockStoreModule } from './shared/locks/lock-store.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { SocketModule } from './shared/socket/socket.module.js';
@@ -63,6 +64,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     OutboxStoreModule,
+    LockStoreModule,
     CacheModule,
     EmailModule,
     SocketModule,

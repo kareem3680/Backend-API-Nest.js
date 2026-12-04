@@ -3,6 +3,7 @@ import { NotificationReads1796395159304 } from './1796395159304-NotificationRead
 import { CompanySuspensionGate1796395159305 } from './1796395159305-CompanySuspensionGate.js';
 import { RefreshTokens1796398952527 } from './1796398952527-RefreshTokens.js';
 import { OutboxSchema1796404373885 } from './1796404373885-OutboxSchema.js';
+import { LocksAndNotificationRetention1796407902003 } from './1796407902003-LocksAndNotificationRetention.js';
 
 export const MIGRATIONS = [
   InitialSchema1796395123001,
@@ -10,4 +11,5 @@ export const MIGRATIONS = [
   CompanySuspensionGate1796395159305,
   RefreshTokens1796398952527,
   OutboxSchema1796404373885,
+  LocksAndNotificationRetention1796407902003,
 ];

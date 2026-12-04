@@ -2,10 +2,12 @@ import { Module } from '@nestjs/common';
 import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
 import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { DataSource } from 'typeorm';
+import { OutboxHousekeepingJob } from './outbox-housekeeping.job.js';
 
 @Module({
   imports: [OutboxModule.forRoot()],
   providers: [
+    OutboxHousekeepingJob,
     {
       provide: PostgresOutboxStore,
       inject: [DataSource, OutboxStorage],

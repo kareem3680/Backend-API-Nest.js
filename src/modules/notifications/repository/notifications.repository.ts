@@ -38,6 +38,20 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     });
   }
 
+  // Read state goes with each notification through ON DELETE CASCADE on notification_reads.
+  async deleteOlderThan(days: number, limit: number): Promise<number> {
+    const result = await this.repository
+      .createQueryBuilder()
+      .delete()
+      .from(Notification)
+      .where(
+        'id IN (SELECT id FROM notifications WHERE created_at < now() - make_interval(days => :days) LIMIT :limit)',
+        { days, limit },
+      )
+      .execute();
+    return result.affected ?? 0;
+  }
+
   private visibleTo(
     recipient: NotificationRecipient,
   ): SelectQueryBuilder<Notification> {

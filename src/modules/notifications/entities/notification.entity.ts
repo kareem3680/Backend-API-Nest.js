@@ -9,6 +9,7 @@ import {
 
 @Entity('notifications')
 @Index(['companyId'])
+@Index('notifications_created_at_idx', ['createdAt'])
 export class Notification {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
