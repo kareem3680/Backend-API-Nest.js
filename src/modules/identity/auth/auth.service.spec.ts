@@ -48,9 +48,15 @@ describe('AuthService tokens', () => {
     storedHashes = new Map();
     Object.assign(usersRepository, {
       getRepository: () => ({
-        update: (id: string, { password }: { password: string }) => {
-          storedHashes.set(id, password);
-          return Promise.resolve();
+        update: (
+          where: { id: string; password: string },
+          { password }: { password: string },
+        ) => {
+          if (where.password !== user.password) {
+            return Promise.resolve({ affected: 0 });
+          }
+          storedHashes.set(where.id, password);
+          return Promise.resolve({ affected: 1 });
         },
       }),
     });
@@ -89,6 +95,22 @@ describe('AuthService tokens', () => {
       const rehashed = storedHashes.get('user-1')!;
       expect(rehashed).toMatch(/^\$scrypt\$/);
       await expect(hasher.verify('Secret123', rehashed)).resolves.toBe(true);
+    });
+
+    it('does not revert a password changed during sign-in', async () => {
+      const legacy = await bcrypt.hash('Old12345', 8);
+      user.password = legacy;
+      const changed = await hasher.hash('New12345');
+      usersRepository.findByEmailWithPassword.mockImplementationOnce(() => {
+        const snapshot = Object.assign(new User(), user, { password: legacy });
+        user.password = changed;
+        return Promise.resolve(snapshot);
+      });
+
+      await service.validateUser('a@example.com', 'Old12345');
+
+      expect(storedHashes.size).toBe(0);
+      expect(user.password).toBe(changed);
     });
 
     it('keeps a legacy hash when the password is wrong', async () => {

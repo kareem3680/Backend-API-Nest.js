@@ -1,6 +1,6 @@
 # Audit Backlog
 
-Open findings from the production audit, to be handled in later stages. Stages A, B and C, and steps D1 to D5 of Stage D (with the D-03 fix), are done on branch `audit/stages-a-b`.
+Open findings from the production audit, to be handled in later stages. Stages A to D are done on branch `audit/stages-a-b`.
 
 ## Found in Stage C
 
@@ -28,6 +28,13 @@ Open findings from the production audit, to be handled in later stages. Stages A
 | ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | G-01 | Low      | Running migrations prints the `pg` deprecation "Calling client.query() when the client is already executing a query"; it comes from TypeORM's migration runner and becomes an error in `pg` 9. |
 
+## Logged for Stage H
+
+| ID   | Severity | Finding                                                                                                                                                  |
+| ---- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H-01 | Low      | The Postman collection hard-codes record ids in request URLs (companies, users, notifications) instead of collection variables.                          |
+| H-02 | Low      | Postman "Admin Dashboard / Create User" has an empty body without `companyId`, which a global creator must send for a `user`, so it answers `400` as is. |
+
 ## Carried over from Stage B
 
 | ID   | Severity | Finding                                                                                                                                                                                                                                                                                                                                 |
@@ -42,7 +49,6 @@ Open findings from the production audit, to be handled in later stages. Stages A
 
 ## Planned stages
 
-- D: architecture, and the move to `@nestjs/authentication` and `@nestjs/authorization`.
 - E: events, queues, outbox and retention.
 - F: observability (NestJS Observe, after `npx @nestjs/observe link`).
 - G: dependencies, Docker and health checks.

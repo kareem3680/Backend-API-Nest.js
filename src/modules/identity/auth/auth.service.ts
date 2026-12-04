@@ -73,7 +73,7 @@ export class AuthService {
     if (!user || !stored || !isLegacyBcryptHash(stored)) {
       const valid = await this.passwordHasher.verify(password, stored);
       if (valid && user && this.passwordHasher.needsRehash(stored!)) {
-        await this.storePasswordHash(user, password);
+        await this.storePasswordHash(user, password, stored!);
       }
       return valid;
     }
@@ -84,7 +84,7 @@ export class AuthService {
       this.passwordHasher.verify(password, undefined),
     ]);
     if (valid) {
-      await this.storePasswordHash(user, password);
+      await this.storePasswordHash(user, password, stored);
     }
     return valid;
   }
@@ -207,12 +207,19 @@ export class AuthService {
     return { message: 'Logged out successfully' };
   }
 
-  private async storePasswordHash(user: User, password: string): Promise<void> {
+  private async storePasswordHash(
+    user: User,
+    password: string,
+    verifiedHash: string,
+  ): Promise<void> {
     const hash = await this.passwordHasher.hash(password);
-    await this.usersRepository
+    // Only replaces the hash just verified: a password changed meanwhile must not be reverted.
+    const result = await this.usersRepository
       .getRepository()
-      .update(user.id, { password: hash });
-    user.password = hash;
+      .update({ id: user.id, password: verifiedHash }, { password: hash });
+    if (result.affected === 1) {
+      user.password = hash;
+    }
   }
 
   issueTokens(user: User): Promise<IssuedTokens> {

@@ -13,12 +13,13 @@ Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**.
 
 # Roles
 
-The system currently has two roles:
+The system has three roles:
 
-| Role          | Scope  | Description                                            |
-| ------------- | ------ | ------------------------------------------------------ |
-| `super-admin` | Global | Manages the whole platform and all companies (tenants) |
-| `admin`       | Global | Manages regular users across all companies             |
+| Role          | Scope   | Description                                            |
+| ------------- | ------- | ------------------------------------------------------ |
+| `super-admin` | Global  | Manages the whole platform and all companies (tenants) |
+| `admin`       | Global  | Manages regular users across all companies             |
+| `user`        | Company | Uses the API within their own company                  |
 
 ---
 
@@ -54,15 +55,15 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 
 # Identity Module
 
-| Endpoint                  | Method | Description                              |
-| ------------------------- | ------ | ---------------------------------------- |
-| `/api/v1/auth/refresh`    | POST   | Refresh access token using refresh token |
-| `/api/v1/auth/sign-up`    | POST   | Register a new user                      |
-| `/api/v1/auth/log-in`     | POST   | Login (email + password)                 |
-| `/api/v1/auth/log-out`    | POST   | Logout                                   |
-| `/api/v1/profile/me`      | GET    | Get current user data                    |
-| `/api/v1/profile/me`      | PATCH  | Update current user data                 |
-| `/api/v1/update-password` | PATCH  | Change current user's password           |
+| Endpoint                  | Method | Description                                   |
+| ------------------------- | ------ | --------------------------------------------- |
+| `/api/v1/auth/refresh`    | POST   | Exchange a refresh token for a new token pair |
+| `/api/v1/auth/sign-up`    | POST   | Register a new user                           |
+| `/api/v1/auth/log-in`     | POST   | Login (email + password)                      |
+| `/api/v1/auth/log-out`    | POST   | Logout                                        |
+| `/api/v1/profile/me`      | GET    | Get current user data                         |
+| `/api/v1/profile/me`      | PATCH  | Update current user data                      |
+| `/api/v1/update-password` | PATCH  | Change current user's password                |
 
 ## Sign-Up Request Example
 
@@ -97,7 +98,7 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 - A WebSocket connection is authenticated when it opens and again on every message, so a client must reconnect with a fresh access token once its token expires. A refused message gets an `exception` event (`{ status: 'error', message }`) instead of its reply.
 - When an `fcmToken` is sent at log-in, that device token is removed from any other account, so push notifications follow the account currently signed in on the device.
 - Passwords are hashed with scrypt (`PasswordHasher` from `@nestjs/authentication`). Accounts created before the switch keep their bcrypt hash until their next successful log-in, which replaces it with a scrypt hash. Log-in takes the same time whether or not the email exists.
-- Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required: the app refuses to start without it.
+- Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required and must be at least 32 bytes (`openssl rand -base64 32`): the app refuses to start otherwise. `JWT_ACCESS_EXPIRE` and `JWT_REFRESH_EXPIRE` take durations such as `15m`, `12h` or `30d`.
 
 ---
 
@@ -149,7 +150,7 @@ Only accessible by `super-admin`.
 | `/api/v1/companies/deactivate/{companyId}` | PATCH  | Deactivate company                                     |
 | `/api/v1/companies/activate/{companyId}`   | PATCH  | Activate company                                       |
 | `/api/v1/companies/{companyId}/users`      | GET    | Get all users for a specific company                   |
-| `/api/v1/adminDashboard`                   | POST   | Create the first `admin` user inside a company         |
+| `/api/v1/admin-dashboard`                  | POST   | Create an `admin` user (global, not tied to a company) |
 
 ## Create Company Request Example
 
@@ -173,38 +174,37 @@ Only accessible by `super-admin`.
 }
 ```
 
-## Create Admin Inside Company Request Example
+## Create Admin Request Example
+
+`admin` is a global role: a `companyId` sent for it is ignored. Only `super-admin` can create one.
 
 ```json
 {
-  "name": "Company Admin",
+  "name": "Platform Admin",
   "email": "admin@company.com",
   "profileImage": "",
   "phone": "+11234567890",
   "password": "Password000",
   "passwordConfirmation": "Password000",
   "position": "Admin",
-  "role": "admin",
-  "companyId": "c224f2a4-2828-496d-866a-1acb9dc1f4e9"
+  "role": "admin"
 }
 ```
 
 ---
 
-# Admin Dashboard (Company Level)
+# Admin Dashboard (User Management)
 
 Accessible by `admin` and `super-admin` (both global). An `admin` can manage only regular users; see the rules under Multi-Tenant Isolation.
 
 | Endpoint                                      | Method | Description                          |
 | --------------------------------------------- | ------ | ------------------------------------ |
-| `/api/v1/adminDashboard`                      | POST   | Create a new user inside the company |
-| `/api/v1/adminDashboard`                      | GET    | Get all users                        |
-| `/api/v1/adminDashboard/{userId}`             | GET    | Get specific user                    |
+| `/api/v1/admin-dashboard`                     | POST   | Create a new user inside the company |
+| `/api/v1/admin-dashboard`                     | GET    | Get all users                        |
+| `/api/v1/admin-dashboard/{userId}`            | GET    | Get specific user                    |
 | `/api/v1/admin-dashboard/{userId}`            | PATCH  | Update user role                     |
 | `/api/v1/admin-dashboard/deactivate/{userId}` | PATCH  | Deactivate user                      |
 | `/api/v1/admin-dashboard/activate/{userId}`   | PATCH  | Activate user                        |
-
-> Note: some endpoints currently use `adminDashboard` and others use `admin-dashboard` — this naming inconsistency exists in the current implementation and should be unified.
 
 ## Create User Request Example
 
@@ -330,3 +330,5 @@ docker stop api-e2e-pg api-e2e-redis
 ```
 
 Never point the e2e tests at a shared or production database: they apply the migrations on startup and write test data.
+
+`test/authorization.e2e-spec.ts` calls every route as a guest, a user, an admin and the super admin, and fails when a route or socket handler declares no permission (`@Can()`, `@Can.Anyone()` or `@Public()`) or is missing from its matrix. Add new routes to it.
