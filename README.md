@@ -323,6 +323,31 @@ Scheduled jobs (`@nestjs/schedule`) run on one instance at a time and never over
 
 ---
 
+# Logging and Monitoring
+
+Logs go to stdout only; the platform collects them. With `NODE_ENV=production` every line is JSON, otherwise it is the readable Nest format. `NODE_ENV` must be set in the process environment for this, not only in `.env`. `LOG_LEVEL` sets the level (`info` by default). Logs carry ids, never emails, IP addresses, user agents, tokens or query strings.
+
+Requests, socket events, scheduled jobs, database queries, errors and logs are reported to [NestJS Observe](https://observe.nestjs.com) through `@nestjs/observe` (`src/config/observe.config.ts`):
+
+- Reporting is on when `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` are set and `NODE_ENV` is not `test`. `npx @nestjs/observe link` writes a key pair into `.env` for local use; in production, set a key from the dashboard's API Keys page in the platform's secrets.
+- Every trace is tagged with `environment` (the `NODE_ENV` value), and requests with the signed-in user's id.
+- Requests answered `400`, `401`, `403` or `404` keep their metrics but no trace.
+- Releases come from the platform's commit variable; in an image built by your own CI, set `OBSERVE_SERVICE_VERSION` to the commit.
+
+Custom metrics, with fixed labels only:
+
+| Metric                                                   | Type                        | Labels                                                          |
+| -------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- |
+| `notification_deliveries_total`                          | counter                     | `channel` (`socket`, `push`), `outcome` (`delivered`, `failed`) |
+| `push_tokens_removed_total`                              | counter                     |                                                                 |
+| `welcome_emails_total`                                   | counter                     | `outcome` (`sent`, `rejected`, `failed`)                        |
+| `notifications_deleted_total`                            | counter                     |                                                                 |
+| `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                 |
+
+An unhandled rejection or uncaught exception is logged, then the app shuts down (closing connections and sending the last telemetry) and exits with code 1, after at most 5 seconds. The process manager restarts it.
+
+---
+
 # Database Migrations
 
 The schema is managed by TypeORM migrations in `src/database/migrations`; `synchronize` is off in every environment. The CLI reads the same connection settings as the app (`DATABASE_URL` or `DB_*`, from the environment or `.env`), so check which database `.env` points at before running any of these:
