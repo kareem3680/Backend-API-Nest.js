@@ -224,14 +224,14 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 
 # Notifications Module
 
-| Endpoint                                      | Method | Description                                      |
-| --------------------------------------------- | ------ | ------------------------------------------------ |
-| `/api/v1/notifications`                       | POST   | Create notification in database only             |
-| `/api/v1/notifications/send`                  | POST   | Create and send notification (Socket + FCM Push) |
-| `/api/v1/notifications`                       | GET    | Get all notifications with read/unread stats     |
-| `/api/v1/notifications/unread/count`          | GET    | Get unread notifications count                   |
-| `/api/v1/notifications/mark-all`              | PATCH  | Mark all notifications as read                   |
-| `/api/v1/notifications/mark/{notificationId}` | PATCH  | Mark specific notification as read               |
+| Endpoint                                      | Method | Description                                   |
+| --------------------------------------------- | ------ | --------------------------------------------- |
+| `/api/v1/notifications`                       | POST   | Create notification in database only          |
+| `/api/v1/notifications/send`                  | POST   | Create and queue delivery (Socket + FCM Push) |
+| `/api/v1/notifications`                       | GET    | Get all notifications with read/unread stats  |
+| `/api/v1/notifications/unread/count`          | GET    | Get unread notifications count                |
+| `/api/v1/notifications/mark-all`              | PATCH  | Mark all notifications as read                |
+| `/api/v1/notifications/mark/{notificationId}` | PATCH  | Mark specific notification as read            |
 
 Read state is tracked per recipient: when one user reads a notification, it stays unread for every other recipient. A user's notifications are those sent to them directly (`toUser`) and those sent to their role inside their company (`toRole`); the list, unread count, `mark/{notificationId}` and `mark-all` all cover both. Each listed notification's `status` (`read` or `unread`) is the caller's own, and the list can be filtered with `?status=unread` or `?status=read`. Like every other endpoint, notification responses are wrapped as `{ "status": "success", "data": { ... } }`.
 
@@ -241,6 +241,10 @@ Read state is tracked per recipient: when one user reads a notification, it stay
 | ------------- | ------------------------------------------- |
 | **Socket.io** | Real-time notifications for connected users |
 | **FCM**       | Push notifications for mobile devices       |
+
+`/notifications/send` saves the notification and answers `201` with the same body as before; delivery runs right after, in the background (usually within a second). The notification and its delivery message are written in one transaction, so a saved notification is always delivered, also after a restart. Recipients are resolved at delivery time, within the notification's company. FCM sends go out in batches of 500, and a device token is removed only when FCM reports it as unregistered or invalid. A failed push is logged, not retried, so devices that already got it are not notified twice.
+
+Notifications older than 90 days, read or unread, are deleted every day at 03:00 UTC (see [Background Work](#background-work)).
 
 ## Create Notification Request Example
 
@@ -295,6 +299,27 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 - `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.
 - WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
+- The welcome email after sign-up or user creation is sent in the background; reset-code emails are sent during the request.
+
+---
+
+# Background Work
+
+Work that must happen after a database change uses a transactional outbox ([`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox)): the message is written in the same transaction as the change, and a relay in each instance publishes it after commit, with retries and a dead-letter table. Its tables live in the `nest_outbox` schema, created by our TypeORM migrations (the store does not migrate itself).
+
+| Topic                  | Written by                                    | Consumers                                  |
+| ---------------------- | --------------------------------------------- | ------------------------------------------ |
+| `notification.created` | `POST /notifications/send`                    | `notification-socket`, `notification-push` |
+| `user.created`         | `POST /auth/sign-up`, `POST /admin-dashboard` | `welcome-email`                            |
+
+Messages carry ids only; consumers load the record and resolve recipients from the database. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the provider rejects (4xx) goes there at once. Email requests time out after 10 seconds.
+
+Scheduled jobs (`@nestjs/schedule`) run on one instance at a time and never overlap, through [`@nestjs/locks`](https://docs.nestjs.com/reliability/locks) with locks in the `locks` table:
+
+| Job                      | When            | What                                                                                           |
+| ------------------------ | --------------- | ---------------------------------------------------------------------------------------------- |
+| `notification-retention` | 03:00 UTC daily | Deletes notifications older than 90 days, 1,000 per statement; their read state goes with them |
+| `outbox-housekeeping`    | 03:00 UTC daily | Deletes outbox inbox entries older than 30 days and dead letters older than 14 days            |
 
 ---
 
@@ -311,7 +336,9 @@ npm run migration:generate -- src/database/migrations/<Name>  # generate from en
 
 After generating a migration, read its SQL and add the class to `src/database/migrations/index.ts`. Run migrations as a release step before starting the new version, or set `DB_MIGRATIONS_RUN=true` to apply them on startup when only one instance starts at a time.
 
-A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration. The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`.
+A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration. The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`. The `OutboxSchema` migration creates the `nest_outbox` schema with the SQL of `@nestjs/outbox` (schema version 1), and `LocksAndNotificationRetention` adds the `locks` table, its fencing-token sequence and an index on `notifications.created_at`.
+
+The app refuses to start while the `nest_outbox` schema is behind the installed `@nestjs/outbox`. After upgrading that package, add a migration with the new statements from `PostgresOutboxStore.migrationSql({ from: <current version> })` (`npx @nestjs/outbox sql` prints them).
 
 # Testing
 
@@ -320,7 +347,7 @@ npm test            # unit tests (Vitest)
 npm run test:e2e    # end-to-end tests against PostgreSQL and Redis
 ```
 
-The e2e tests need a disposable PostgreSQL and Redis. They never read `.env`: with `NODE_ENV=test` the app ignores the env file, and `test/setup-e2e.ts` points it at local services (override with `E2E_DATABASE_URL` and `E2E_REDIS_URL`). Emails are captured in memory, and FCM and Observe stay disabled.
+The e2e tests need a disposable PostgreSQL and Redis. They never read `.env`: with `NODE_ENV=test` the app ignores the env file, and `test/setup-e2e.ts` points it at local services (override with `E2E_DATABASE_URL` and `E2E_REDIS_URL`). Emails are captured in memory, and FCM and Observe stay disabled. The outbox relay runs as in production, so tests wait for background delivery; `test/lock-store.e2e-spec.ts` runs the `@nestjs/locks` store contract against PostgreSQL (about 30 seconds, mostly real-time expiry cases).
 
 ```bash
 docker run -d --rm --name api-e2e-pg -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=e2e -p 127.0.0.1:55432:5432 postgres:17-alpine
