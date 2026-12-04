@@ -3,6 +3,8 @@ import { io, Socket } from 'socket.io-client';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
+import { SESSION_ERRORS } from '../src/modules/identity/auth/session-validation.js';
+import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
 import {
   createCompany,
   createE2eApp,
@@ -329,6 +331,49 @@ describe('Security and isolation (e2e)', () => {
         socket.on('connect_error', resolve),
       );
       expect(error.message).toBe('Authentication failed');
+      socket.close();
+    });
+
+    it('answers messages on an authenticated socket', async () => {
+      const pinger = await createUser(ctx, 'pinger', 'user', companyA.id);
+      const socket = connect((await tokensFor(ctx, pinger)).accessToken);
+      await new Promise<void>((resolve, reject) => {
+        socket.on('connect', () => resolve());
+        socket.on('connect_error', reject);
+      });
+
+      const pong = new Promise<{ message: string }>((resolve) =>
+        socket.on(SOCKET_EVENTS.PONG, resolve),
+      );
+      socket.emit(SOCKET_EVENTS.PING);
+
+      expect((await pong).message).toBe('pong');
+      socket.close();
+    });
+
+    it('refuses messages once the user is no longer allowed in', async () => {
+      const user = await createUser(ctx, 'stale', 'user', companyA.id);
+      const socket = connect((await tokensFor(ctx, user)).accessToken);
+      await new Promise<void>((resolve, reject) => {
+        socket.on('connect', () => resolve());
+        socket.on('connect_error', reject);
+      });
+      await ctx.dataSource
+        .getRepository(User)
+        .update(user.id, { active: false });
+
+      const failure = new Promise<{ status: string; message: string }>(
+        (resolve) => socket.on('exception', resolve),
+      );
+      let ponged = false;
+      socket.on(SOCKET_EVENTS.PONG, () => (ponged = true));
+      socket.emit(SOCKET_EVENTS.PING);
+
+      expect(await failure).toMatchObject({
+        status: 'error',
+        message: SESSION_ERRORS.DEACTIVATED,
+      });
+      expect(ponged).toBe(false);
       socket.close();
     });
 

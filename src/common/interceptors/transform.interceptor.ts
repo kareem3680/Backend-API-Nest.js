@@ -18,6 +18,10 @@ interface StandardResponse {
 @Injectable()
 export class TransformInterceptor<T> implements NestInterceptor<T, unknown> {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType() !== 'http') {
+      return next.handle();
+    }
+
     return next.handle().pipe(
       map((data: unknown) => {
         if (

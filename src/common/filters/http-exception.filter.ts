@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
+import { BaseWsExceptionFilter } from '@nestjs/websockets';
 import { ApiError } from '../exceptions/api-error.exception.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 import { shortenUserAgent } from '../../common/utils/user-agent.util.js';
@@ -14,10 +15,16 @@ import { shortenUserAgent } from '../../common/utils/user-agent.util.js';
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new LoggerService(HttpExceptionFilter.name);
+  private readonly wsExceptionFilter = new BaseWsExceptionFilter();
 
   constructor(private readonly configService: ConfigService) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
+    if (host.getType() === 'ws') {
+      this.wsExceptionFilter.catch(exception, host);
+      return;
+    }
+
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();

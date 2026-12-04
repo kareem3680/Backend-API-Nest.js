@@ -16,6 +16,10 @@ export class LoggingInterceptor implements NestInterceptor {
   private readonly logger = new LoggerService('HTTP');
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType() !== 'http') {
+      return next.handle();
+    }
+
     const ctx = context.switchToHttp();
     const request = ctx.getRequest<CustomRequest>();
     const response = ctx.getResponse<Response>();
