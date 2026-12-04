@@ -296,7 +296,7 @@ npm run migration:generate -- src/database/migrations/<Name>  # generate from en
 
 After generating a migration, read its SQL and add the class to `src/database/migrations/index.ts`. Run migrations as a release step before starting the new version, or set `DB_MIGRATIONS_RUN=true` to apply them on startup when only one instance starts at a time.
 
-A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration.
+A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration. The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`.
 
 # Testing
 

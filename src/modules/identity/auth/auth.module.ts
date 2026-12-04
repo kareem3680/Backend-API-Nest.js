@@ -9,13 +9,14 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { LocalStrategy } from './strategies/local.strategy.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { User } from '../entities/user.entity.js';
+import { RefreshToken } from '../entities/refresh-token.entity.js';
 import ms from 'ms';
 import { jwtConfig } from '../../../config/jwt.config.js';
 
 @Module({
   imports: [
     PassportModule,
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, RefreshToken]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
