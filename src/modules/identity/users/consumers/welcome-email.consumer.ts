@@ -11,6 +11,7 @@ import {
   EmailService,
 } from '../../../../shared/email/email.service.js';
 import { LoggerService } from '../../../../common/utils/logger.util.js';
+import { AppMetrics } from '../../../../shared/observability/app-metrics.service.js';
 
 export const USER_CREATED = 'user.created';
 
@@ -32,6 +33,7 @@ export class WelcomeEmailConsumer {
   constructor(
     private readonly usersRepository: UsersRepository,
     private readonly emailService: EmailService,
+    private readonly metrics: AppMetrics,
   ) {}
 
   // The address is read from the database, so the outbox row holds no personal data.
@@ -54,12 +56,15 @@ export class WelcomeEmailConsumer {
         signal,
       });
     } catch (error) {
-      if (error instanceof EmailRejectedError) {
+      const rejected = error instanceof EmailRejectedError;
+      this.metrics.welcomeEmail(rejected ? 'rejected' : 'failed');
+      if (rejected) {
         throw new NonRetryableMessageError(error.message, { cause: error });
       }
       throw error;
     }
 
+    this.metrics.welcomeEmail('sent');
     this.logger.info('Welcome email sent', { userId });
   }
 }

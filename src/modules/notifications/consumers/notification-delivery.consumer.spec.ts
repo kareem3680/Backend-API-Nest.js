@@ -4,6 +4,7 @@ import { UsersRepository } from '../../identity/users/repository/users.repositor
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { FcmService } from '../../../shared/fcm/fcm.service.js';
 import { SOCKET_EVENTS } from '../../../shared/socket/constants/socket.constants.js';
+import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
 describe('NotificationDeliveryConsumer', () => {
   const notification = {
@@ -26,6 +27,10 @@ describe('NotificationDeliveryConsumer', () => {
   let fcmService: {
     isInitialized: ReturnType<typeof vi.fn>;
     sendToUsers: ReturnType<typeof vi.fn>;
+  };
+  let metrics: {
+    notificationDeliveries: ReturnType<typeof vi.fn>;
+    pushTokensRemoved: ReturnType<typeof vi.fn>;
   };
   let consumer: NotificationDeliveryConsumer;
 
@@ -55,11 +60,13 @@ describe('NotificationDeliveryConsumer', () => {
         ]),
       }),
     };
+    metrics = { notificationDeliveries: vi.fn(), pushTokensRemoved: vi.fn() };
     consumer = new NotificationDeliveryConsumer(
       notificationsRepository as unknown as NotificationsRepository,
       usersRepository as unknown as UsersRepository,
       socketGateway as unknown as SocketGateway,
       fcmService as unknown as FcmService,
+      metrics as unknown as AppMetrics,
     );
   });
 
@@ -93,6 +100,12 @@ describe('NotificationDeliveryConsumer', () => {
       't2',
       't3',
     ]);
+    expect(metrics.pushTokensRemoved).toHaveBeenCalledWith(2);
+    expect(metrics.notificationDeliveries).toHaveBeenCalledWith(
+      'push',
+      'failed',
+      2,
+    );
   });
 
   it('does nothing for a notification that no longer exists', async () => {

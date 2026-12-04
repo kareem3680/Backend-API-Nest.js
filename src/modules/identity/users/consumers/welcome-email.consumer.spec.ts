@@ -8,12 +8,14 @@ import {
   EmailRejectedError,
   EmailService,
 } from '../../../../shared/email/email.service.js';
+import { AppMetrics } from '../../../../shared/observability/app-metrics.service.js';
 
 describe('WelcomeEmailConsumer', () => {
   const signal = new AbortController().signal;
   const context = { signal } as OutboxHandlerContext;
   let usersRepository: { findOne: ReturnType<typeof vi.fn> };
   let emailService: { sendEmail: ReturnType<typeof vi.fn> };
+  let metrics: { welcomeEmail: ReturnType<typeof vi.fn> };
   let consumer: WelcomeEmailConsumer;
 
   beforeEach(() => {
@@ -21,9 +23,11 @@ describe('WelcomeEmailConsumer', () => {
       findOne: vi.fn().mockResolvedValue({ id: 'u1', email: 'a@example.com' }),
     };
     emailService = { sendEmail: vi.fn().mockResolvedValue(true) };
+    metrics = { welcomeEmail: vi.fn() };
     consumer = new WelcomeEmailConsumer(
       usersRepository as unknown as UsersRepository,
       emailService as unknown as EmailService,
+      metrics as unknown as AppMetrics,
     );
   });
 
@@ -33,6 +37,7 @@ describe('WelcomeEmailConsumer', () => {
     expect(emailService.sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'a@example.com', signal }),
     );
+    expect(metrics.welcomeEmail).toHaveBeenCalledWith('sent');
   });
 
   it('skips a user that no longer exists', async () => {
@@ -49,6 +54,7 @@ describe('WelcomeEmailConsumer', () => {
     await expect(consumer.send({ userId: 'u1' }, context)).rejects.toThrow(
       NonRetryableMessageError,
     );
+    expect(metrics.welcomeEmail).toHaveBeenCalledWith('rejected');
   });
 
   it('lets other failures be retried', async () => {

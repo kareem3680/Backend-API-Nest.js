@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { LocksContext, OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { NotificationsRepository } from '../repository/notifications.repository.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
+import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
 export const NOTIFICATION_RETENTION_DAYS = 90;
 const DELETE_BATCH_SIZE = 1000;
@@ -14,6 +15,7 @@ export class NotificationRetentionJob {
   constructor(
     private readonly notificationsRepository: NotificationsRepository,
     private readonly locksContext: LocksContext,
+    private readonly metrics: AppMetrics,
   ) {}
 
   // Read or unread alike; batches keep each DELETE short.
@@ -35,6 +37,7 @@ export class NotificationRetentionJob {
         DELETE_BATCH_SIZE,
       );
       deleted += batch;
+      this.metrics.notificationsDeleted(batch);
       if (batch < DELETE_BATCH_SIZE) {
         break;
       }

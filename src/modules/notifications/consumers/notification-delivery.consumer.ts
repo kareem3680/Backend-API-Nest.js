@@ -10,6 +10,7 @@ import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { FcmService } from '../../../shared/fcm/fcm.service.js';
 import { SOCKET_EVENTS } from '../../../shared/socket/constants/socket.constants.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
+import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
 export const NOTIFICATION_CREATED = 'notification.created';
 
@@ -26,6 +27,7 @@ export class NotificationDeliveryConsumer {
     private readonly usersRepository: UsersRepository,
     private readonly socketGateway: SocketGateway,
     private readonly fcmService: FcmService,
+    private readonly metrics: AppMetrics,
   ) {}
 
   @OnOutboxMessage(NOTIFICATION_CREATED, { consumer: 'notification-socket' })
@@ -50,6 +52,11 @@ export class NotificationDeliveryConsumer {
       );
     }
 
+    this.metrics.notificationDeliveries(
+      'socket',
+      'delivered',
+      delivery.recipients.length,
+    );
     this.logger.info('Notification emitted to sockets', {
       id: notificationId,
       recipients: delivery.recipients.length,
@@ -89,6 +96,7 @@ export class NotificationDeliveryConsumer {
     for (const [userId, tokens] of invalidByUser) {
       try {
         await this.usersRepository.removeFcmTokens(userId, tokens);
+        this.metrics.pushTokensRemoved(tokens.length);
       } catch (error) {
         this.logger.error('Failed to remove invalid FCM tokens', {
           error: (error as Error).message,
@@ -96,6 +104,8 @@ export class NotificationDeliveryConsumer {
       }
     }
 
+    this.metrics.notificationDeliveries('push', 'delivered', result.success);
+    this.metrics.notificationDeliveries('push', 'failed', result.failed);
     this.logger.info('Notification pushed', {
       id: notificationId,
       fcmSuccess: result.success,
