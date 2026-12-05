@@ -28,7 +28,7 @@ Audit of the multi-tenant NestJS API on branch `audit/stages-a-b`: stages A to H
 
 **Production readiness.** Ready for one or more instances behind a reverse proxy, once:
 
-1. The P6 migrations are applied to the target database (Supabase: pending, after the owner's review of this report).
+1. The P6 migrations are applied to the target database (Supabase: done on 2026-12-05).
 2. `NODE_ENV=production`, `DB_SSL_CA` (Supabase's CA certificate), `SMTP_URL` and `MAIL_FROM` are set on the server.
 3. `TRUST_PROXY` matches the proxies in front of the app (H-03).
 
@@ -232,7 +232,7 @@ Versions: NestJS 12.6.3, Node.js 26.14, TypeScript 6.0.3, TypeORM 1.1.4. Each ch
 
 ## H. Database and performance report
 
-- **Migrations:** 8. The first 6 are applied to Supabase. `NormalizedTables` and `ForeignKeysAndUniqueIndexes` run on the local e2e database and on a fresh database in the Docker stack (P9); on Supabase they wait for the owner's approval after this report. `normalization-migration.e2e` checks the data move, the refusal while two super admins exist, the foreign keys, and `down` followed by `up`.
+- **Migrations:** 8. All 8 are applied to Supabase (2026-12-05: it held no users, companies or notifications; `schema:log` reports no difference from the entities). `NormalizedTables` and `ForeignKeysAndUniqueIndexes` run on the local e2e database and on a fresh database in the Docker stack (P9). `normalization-migration.e2e` checks the data move, the refusal while two super admins exist, the foreign keys, and `down` followed by `up`.
 - **Integrity:** foreign keys on every reference between users, companies and notifications (sender and author set to null when their user is deleted); tokens, targets and reset data are deleted with their user; one unique constraint per unique column; one `super-admin`.
 - **Indexes and limits:** indexes on `notifications.created_at` for retention (batched deletes) and on every new foreign key. List queries are capped at 100 rows.
 - **Transactions:**
@@ -313,7 +313,7 @@ Run on the final tree on 2026-12-05 (P9), with local Docker PostgreSQL 17 and Re
 
 **Before production:**
 
-1. Apply the P6 migrations to Supabase (after the owner's review of this report), then the release steps on the production database.
+1. Run the release steps (migrations, then the seed) on the production database.
 2. Set `NODE_ENV=production`, `DB_SSL_CA` (Supabase: Project Settings > Database > SSL Configuration), `SMTP_URL` and `MAIL_FROM`.
 3. Set `TRUST_PROXY` to match the proxies in front of the app (H-03).
 4. Set production Observe keys on the server, and check `outbox_failures_total` in the dashboard.
