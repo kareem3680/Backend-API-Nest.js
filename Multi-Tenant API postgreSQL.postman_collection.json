@@ -1825,6 +1825,18 @@
       ]
     }
   ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Responses and the reset-code email follow Accept-Language: set the language variable to en or ar.",
+          "pm.request.headers.upsert({ key: 'Accept-Language', value: pm.collectionVariables.get('language') || 'en' });"
+        ]
+      }
+    }
+  ],
   "variable": [
     {
       "key": "companyId",
@@ -1837,6 +1849,10 @@
     {
       "key": "notificationId",
       "value": ""
+    },
+    {
+      "key": "language",
+      "value": "en"
     }
   ]
 }

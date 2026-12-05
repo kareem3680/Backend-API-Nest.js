@@ -51,6 +51,15 @@ Endpoints that return lists support the following query features:
 
 Sorting, field selection and filtering accept only the entity's own fields (camelCase or snake_case names). Unknown fields, and secret fields such as passwords, tokens and reset codes, are rejected with `400`. `limit` is capped at 100.
 
+## Languages
+
+Response messages (errors, validation errors and success messages) are in English (`en`, the default) or Arabic (`ar`), chosen by the request's `Accept-Language` header only ([`@nestjs/i18n`](https://docs.nestjs.com/application/i18n)). Regional tags match their language (`ar-EG` gets `ar`), q-values are honoured, and any other language gets English. Responses carry `Content-Language` and `Vary: Accept-Language`. Without the header, every message is the same English text as before.
+
+- Catalogs live in `src/i18n/<locale>/*.json` (one file per namespace: `errors`, `messages`, `validation`, `mail`); keys are type-checked against the English files, and a test checks that every locale has every English key with the same placeholders.
+- English validation errors keep class-validator's own wording; only `validation.json` of other locales translates the built-in constraints.
+- The language is not stored per user. The reset-code email uses the language of the request that asked for it; the welcome email is always English.
+- Socket.io error messages stay in English.
+
 ---
 
 # Identity Module
@@ -297,7 +306,7 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 
 # Email
 
-Emails are sent with [`@nestjs/mail`](https://docs.nestjs.com/application/mail), from outbox consumers only. Templates live in `src/shared/email/templates` (a shared `layout.html`, and an `.html` and a `.txt` part per mail); values are HTML-escaped, and the build copies the templates to `dist`.
+Emails are sent with [`@nestjs/mail`](https://docs.nestjs.com/application/mail), from outbox consumers only. Templates live in `src/shared/email/templates` (a shared `layout.html`, and an `.html` and a `.txt` part per mail, with `.ar.html`/`.ar.txt` variants and a right-to-left `layout.ar.html` for Arabic); values are HTML-escaped, and the build copies the templates to `dist`.
 
 | Variable          | Meaning                                                                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -450,4 +459,4 @@ Never point the e2e tests at a shared or production database: they apply the mig
 
 ## Postman
 
-`Multi-Tenant API postgreSQL.postman_collection.json` covers every route. Its environment needs `MainHost` (for example `http://localhost:8000`); Log-In stores `JWT` and `REFRESH_TOKEN` in it. Record ids are collection variables: Create Company sets `{{companyId}}`, Create User and Create User In Company set `{{userId}}`, and Create Notification and Send Notification set `{{notificationId}}`, which the requests on a single record then use.
+`Multi-Tenant API postgreSQL.postman_collection.json` covers every route. Its environment needs `MainHost` (for example `http://localhost:8000`); Log-In stores `JWT` and `REFRESH_TOKEN` in it. Record ids are collection variables: Create Company sets `{{companyId}}`, Create User and Create User In Company set `{{userId}}`, and Create Notification and Send Notification set `{{notificationId}}`, which the requests on a single record then use. The `language` collection variable (`en` by default, or `ar`) is sent as `Accept-Language` on every request.
