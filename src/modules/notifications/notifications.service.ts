@@ -1,9 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { t } from '@nestjs/i18n';
 import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
 import type { EntityManager } from 'typeorm';
-import { NotificationsRepository } from './repository/notifications.repository.js';
+import {
+  NotificationsRepository,
+  type NotificationTargets,
+} from './repository/notifications.repository.js';
+import { Notification } from './entities/notification.entity.js';
 import { NotificationCache } from './cache/notification.cache.js';
 import { CreateNotificationDto } from './dto/create-notification.dto.js';
 import { NotificationResponseDto } from './dto/notification-response.dto.js';
@@ -32,15 +40,14 @@ export class NotificationsService {
   async createNotification(
     createDto: CreateNotificationDto,
     userId: string,
-    companyId: string | null,
+    senderCompanyId: string | null,
   ): Promise<NotificationResponseDto> {
-    const notification = await this.notificationsRepository.create({
-      ...createDto,
-      fromUserId: userId,
-      companyId,
-    });
+    const notification = await this.notificationsRepository.createWithTargets(
+      await this.toNotification(createDto, userId, senderCompanyId),
+      this.targetsOf(createDto),
+    );
 
-    await this.invalidateRecipients(createDto, companyId);
+    await this.invalidateRecipients(notification);
 
     this.logger.info('Notification created', { id: notification.id });
 
@@ -52,10 +59,11 @@ export class NotificationsService {
   async createAndSendNotification(
     createDto: CreateNotificationDto,
     userId: string,
-    companyId: string | null,
+    senderCompanyId: string | null,
   ): Promise<NotificationResponseDto> {
-    const notification = await this.notificationsRepository.createInTransaction(
-      { ...createDto, fromUserId: userId, companyId },
+    const notification = await this.notificationsRepository.createWithTargets(
+      await this.toNotification(createDto, userId, senderCompanyId),
+      this.targetsOf(createDto),
       (manager, created) =>
         this.outbox.add<NotificationCreatedPayload>(manager, {
           topic: NOTIFICATION_CREATED,
@@ -64,7 +72,7 @@ export class NotificationsService {
     );
     this.outbox.notify();
 
-    await this.invalidateRecipients(createDto, companyId);
+    await this.invalidateRecipients(notification);
 
     this.logger.info('Notification created and queued for delivery', {
       id: notification.id,
@@ -160,9 +168,11 @@ export class NotificationsService {
       userId: recipient.userId,
     });
 
-    return plainToInstance(NotificationResponseDto, notification, {
+    const dto = plainToInstance(NotificationResponseDto, notification, {
       excludeExtraneousValues: true,
     });
+    dto.status = 'read';
+    return dto;
   }
 
   async markAllAsRead(
@@ -186,13 +196,55 @@ export class NotificationsService {
     return result;
   }
 
+  /**
+   * A company member sends within their company. A global sender names the company in
+   * `companyId`, which role targets need: roles are matched within that company.
+   */
+  private async toNotification(
+    {
+      title,
+      message,
+      refId,
+      module,
+      importance,
+      companyId,
+      toRole,
+    }: CreateNotificationDto,
+    fromUserId: string,
+    senderCompanyId: string | null,
+  ): Promise<Partial<Notification>> {
+    const targetCompanyId = senderCompanyId ?? companyId ?? null;
+    if (!targetCompanyId && toRole?.length) {
+      throw new BadRequestException(t('errors.notification.companyRequired'));
+    }
+    if (
+      targetCompanyId &&
+      targetCompanyId !== senderCompanyId &&
+      !(await this.notificationsRepository.companyExists(targetCompanyId))
+    ) {
+      throw new NotFoundException(t('errors.company.notFound'));
+    }
+    return {
+      title,
+      message,
+      refId,
+      module,
+      importance,
+      fromUserId,
+      companyId: targetCompanyId,
+    };
+  }
+
+  private targetsOf(createDto: CreateNotificationDto): NotificationTargets {
+    return { toUser: createDto.toUser ?? [], toRole: createDto.toRole ?? [] };
+  }
+
   private async invalidateRecipients(
-    createDto: CreateNotificationDto,
-    companyId: string | null,
+    notification: Notification,
   ): Promise<void> {
-    await this.notificationCache.invalidateUsers(createDto.toUser ?? []);
-    if (companyId && createDto.toRole && createDto.toRole.length > 0) {
-      await this.notificationCache.invalidateCompany(companyId);
+    await this.notificationCache.invalidateUsers(notification.toUser ?? []);
+    if (notification.companyId && notification.toRole?.length) {
+      await this.notificationCache.invalidateCompany(notification.companyId);
     }
   }
 }

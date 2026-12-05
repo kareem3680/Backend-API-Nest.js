@@ -37,8 +37,8 @@ describe('ApiFeatures', () => {
 
   it.each([
     ['password', { sort: 'password' }],
-    ['refreshToken', { refreshToken: 'abc' }],
-    ['passwordResetCode', { fields: 'passwordResetCode' }],
+    ['changedPasswordAt', { fields: 'changedPasswordAt' }],
+    ['changed_password_at', { 'filters[changed_password_at][gte]': '1' }],
   ])('rejects non-queryable column %s', (_label, query) => {
     expect(() => buildSql(query)).toThrow(BadRequestException);
   });

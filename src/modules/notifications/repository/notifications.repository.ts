@@ -4,10 +4,20 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Notification } from '../entities/notification.entity.js';
 import { NotificationRead } from '../entities/notification-read.entity.js';
+import { NotificationTargetUser } from '../entities/notification-target-user.entity.js';
+import { NotificationTargetRole } from '../entities/notification-target-role.entity.js';
+import { User } from '../../identity/entities/user.entity.js';
+import { Company } from '../../identity/entities/company.entity.js';
 import { BaseRepository } from '../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import { NotificationResponseDto } from '../dto/notification-response.dto.js';
 import { NotificationRecipient } from '../interfaces/notification-recipient.interface.js';
+import type { UserRole } from '../../../common/constants/index.js';
+
+export interface NotificationTargets {
+  toUser: string[];
+  toRole: UserRole[];
+}
 
 const READ_BY_RECIPIENT =
   'EXISTS (SELECT 1 FROM notification_reads nr WHERE nr.notification_id = notification.id AND nr.user_id = :readerId)';
@@ -23,9 +33,14 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     super(repository);
   }
 
-  async createInTransaction(
+  /**
+   * Saves a notification with its targets. Users that don't exist, or are outside the
+   * notification's company when it has one, are left out.
+   */
+  async createWithTargets(
     data: Partial<Notification>,
-    inTransaction: (
+    targets: NotificationTargets,
+    inTransaction?: (
       manager: EntityManager,
       notification: Notification,
     ) => unknown,
@@ -34,9 +49,80 @@ export class NotificationsRepository extends BaseRepository<Notification> {
       const notification = await manager.save(
         manager.create(Notification, data),
       );
-      await inTransaction(manager, notification);
+
+      const users =
+        targets.toUser.length === 0
+          ? []
+          : await manager.find(User, {
+              where: {
+                id: In(targets.toUser),
+                ...(data.companyId ? { companyId: data.companyId } : {}),
+              },
+              select: { id: true },
+            });
+      notification.toUser = users.map((user) => user.id);
+      notification.toRole = [...new Set(targets.toRole)];
+
+      if (notification.toUser.length > 0) {
+        await manager.insert(
+          NotificationTargetUser,
+          notification.toUser.map((userId) => ({
+            notificationId: notification.id,
+            userId,
+          })),
+        );
+      }
+      if (notification.toRole.length > 0) {
+        await manager.insert(
+          NotificationTargetRole,
+          notification.toRole.map((role) => ({
+            notificationId: notification.id,
+            role,
+          })),
+        );
+      }
+
+      await inTransaction?.(manager, notification);
       return notification;
     });
+  }
+
+  companyExists(id: string): Promise<boolean> {
+    return this.repository.manager.existsBy(Company, { id });
+  }
+
+  async findWithTargets(id: string): Promise<Notification | null> {
+    const notification = await this.findOne(id);
+    if (notification) {
+      await this.attachTargets([notification]);
+    }
+    return notification;
+  }
+
+  private async attachTargets(
+    items: { id: string; toUser?: string[]; toRole?: string[] }[],
+  ): Promise<void> {
+    if (items.length === 0) {
+      return;
+    }
+    const ids = items.map((item) => item.id);
+    const manager = this.repository.manager;
+    const [users, roles] = await Promise.all([
+      manager.find(NotificationTargetUser, {
+        where: { notificationId: In(ids) },
+      }),
+      manager.find(NotificationTargetRole, {
+        where: { notificationId: In(ids) },
+      }),
+    ]);
+    for (const item of items) {
+      item.toUser = users
+        .filter((target) => target.notificationId === item.id)
+        .map((target) => target.userId);
+      item.toRole = roles
+        .filter((target) => target.notificationId === item.id)
+        .map((target) => target.role);
+    }
   }
 
   // Read state goes with each notification through ON DELETE CASCADE on notification_reads.
@@ -57,10 +143,10 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     recipient: NotificationRecipient,
   ): SelectQueryBuilder<Notification> {
     return this.createQueryBuilder('notification').where(
-      '(notification.toUser @> :toUser::jsonb OR (notification.toRole @> :toRole::jsonb AND notification.companyId = :companyId))',
+      `(EXISTS (SELECT 1 FROM notification_target_users tu WHERE tu.notification_id = notification.id AND tu.user_id = :readerId)
+        OR (notification.companyId = :companyId AND EXISTS (SELECT 1 FROM notification_target_roles tr WHERE tr.notification_id = notification.id AND tr.role = :role)))`,
       {
-        toUser: JSON.stringify([recipient.userId]),
-        toRole: JSON.stringify([recipient.role]),
+        role: recipient.role,
         companyId: recipient.companyId,
         readerId: recipient.userId,
       },
@@ -96,6 +182,7 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     for (const notification of result.data) {
       notification.status = readIds.has(notification.id) ? 'read' : 'unread';
     }
+    await this.attachTargets(result.data);
 
     return result;
   }
@@ -113,16 +200,6 @@ export class NotificationsRepository extends BaseRepository<Notification> {
       select: { notificationId: true },
     });
     return new Set(reads.map((read) => read.notificationId));
-  }
-
-  async findByToUser(userId: string): Promise<Notification[]> {
-    return this.repository
-      .createQueryBuilder('notification')
-      .where('notification.toUser @> :userId::jsonb', {
-        userId: JSON.stringify([userId]),
-      })
-      .orderBy('notification.createdAt', 'DESC')
-      .getMany();
   }
 
   async markAsRead(
@@ -144,7 +221,7 @@ export class NotificationsRepository extends BaseRepository<Notification> {
       .orIgnore()
       .execute();
 
-    notification.status = 'read';
+    await this.attachTargets([notification]);
     return notification;
   }
 

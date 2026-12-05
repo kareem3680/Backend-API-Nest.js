@@ -1,18 +1,19 @@
 import request from 'supertest';
 import { io, Socket } from 'socket.io-client';
-import * as bcrypt from 'bcryptjs';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
-import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
 import { SESSION_ERRORS } from '../src/modules/identity/auth/session-validation.js';
 import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
 import {
   createCompany,
   createE2eApp,
+  createNotification,
+  fcmTokensOf,
   createUser,
   E2eContext,
   tokensFor,
   waitFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 type Tokens = { accessToken: string; refreshToken: string };
@@ -37,7 +38,7 @@ describe('Security and isolation (e2e)', () => {
     ctx = await createE2eApp();
     companyA = await createCompany(ctx, 'company-a');
     companyB = await createCompany(ctx, 'company-b');
-    superAdmin = await createUser(ctx, 'root', 'super-admin', null);
+    superAdmin = await superAdminFor(ctx);
     admin = await createUser(ctx, 'admin', 'admin', null);
     userA1 = await createUser(ctx, 'a1', 'user', companyA.id);
     userA2 = await createUser(ctx, 'a2', 'user', companyA.id);
@@ -193,16 +194,11 @@ describe('Security and isolation (e2e)', () => {
       directToA1 = await send([userA1.id]);
       directToB1 = await send([userB1.id]);
 
-      const repo = ctx.dataSource.getRepository(Notification);
       const roleNotification = (companyId: string) =>
-        repo.save(
-          repo.create({
-            title: 'Role',
-            message: 'Company wide',
-            toRole: ['user'],
-            toUser: [],
-            companyId,
-          }),
+        createNotification(
+          ctx,
+          { title: 'Role', message: 'Company wide', companyId },
+          { toRole: ['user'] },
         );
       roleInA = (await roleNotification(companyA.id)).id;
       roleInB = (await roleNotification(companyB.id)).id;
@@ -257,42 +253,31 @@ describe('Security and isolation (e2e)', () => {
       await login(userA1);
       await login(userB1);
 
-      const repo = ctx.dataSource.getRepository(User);
-      const a1 = await repo.findOneByOrFail({ id: userA1.id });
-      const b1 = await repo.findOneByOrFail({ id: userB1.id });
-      expect(a1.fcmTokens).not.toContain('shared-device-token');
-      expect(b1.fcmTokens).toContain('shared-device-token');
+      expect(await fcmTokensOf(ctx, userA1.id)).not.toContain(
+        'shared-device-token',
+      );
+      expect(await fcmTokensOf(ctx, userB1.id)).toContain(
+        'shared-device-token',
+      );
 
-      tokens[userA1.id] = await tokensFor(ctx, a1);
-      tokens[userB1.id] = await tokensFor(ctx, b1);
+      tokens[userA1.id] = await tokensFor(ctx, userA1);
+      tokens[userB1.id] = await tokensFor(ctx, userB1);
     });
   });
 
   describe('password storage', () => {
-    it('moves a legacy bcrypt hash to scrypt at sign-in', async () => {
+    it('no longer accepts a bcrypt hash: that password must be reset', async () => {
       const legacy = await createUser(ctx, 'legacy', 'user', companyA.id);
-      const users = ctx.dataSource.getRepository(User);
-      await users.update(legacy.id, {
-        password: await bcrypt.hash('Passw0rd', 8),
+      // bcrypt('Passw0rd', 8), as stored before the move to scrypt.
+      await ctx.dataSource.getRepository(User).update(legacy.id, {
+        password:
+          '$2b$08$PO0j2J.W1BCf/eX9ZP4HleRHJ/meOLvUx8Wt3GSYlryP7riEzmvDm',
       });
-      const storedHash = async () =>
-        (
-          await users.findOneOrFail({
-            where: { id: legacy.id },
-            select: { id: true, password: true },
-          })
-        ).password;
-      const login = (password: string) =>
-        request(ctx.app.getHttpServer())
-          .post(api('/auth/log-in'))
-          .send({ email: legacy.email, password });
 
-      await login('wrong-1').expect(401);
-      expect(await storedHash()).toMatch(/^\$2[aby]\$/);
-
-      await login('Passw0rd').expect(201);
-      expect(await storedHash()).toMatch(/^\$scrypt\$/);
-      await login('Passw0rd').expect(201);
+      await request(ctx.app.getHttpServer())
+        .post(api('/auth/log-in'))
+        .send({ email: legacy.email, password: 'Passw0rd' })
+        .expect(401);
     });
 
     it('refuses to store a plaintext password', async () => {

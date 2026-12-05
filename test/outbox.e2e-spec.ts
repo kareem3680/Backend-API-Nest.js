@@ -10,10 +10,12 @@ import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.j
 import {
   createCompany,
   createE2eApp,
+  fcmTokensOf,
   createUser,
   E2eContext,
   tokensFor,
   waitFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 describe('Outbox delivery (e2e)', () => {
@@ -59,7 +61,7 @@ describe('Outbox delivery (e2e)', () => {
     ctx = await createE2eApp();
     companyA = await createCompany(ctx, 'outbox-a');
     companyB = await createCompany(ctx, 'outbox-b');
-    superAdmin = await createUser(ctx, 'outbox-root', 'super-admin', null);
+    superAdmin = await superAdminFor(ctx);
     userA = await createUser(ctx, 'outbox-user-a', 'user', companyA.id);
     userB = await createUser(ctx, 'outbox-user-b', 'user', companyB.id);
   });
@@ -126,9 +128,13 @@ describe('Outbox delivery (e2e)', () => {
     await expect(
       ctx.app
         .get(NotificationsRepository)
-        .createInTransaction({ title, message: 'x' }, () => {
-          throw new Error('outbox down');
-        }),
+        .createWithTargets(
+          { title, message: 'x' },
+          { toUser: [], toRole: [] },
+          () => {
+            throw new Error('outbox down');
+          },
+        ),
     ).rejects.toThrow('outbox down');
 
     await expect(
@@ -199,20 +205,15 @@ describe('Outbox delivery (e2e)', () => {
   });
 
   it('removes only the given push tokens, for that user only', async () => {
-    const repo = ctx.dataSource.getRepository(User);
-    await repo.update(userA.id, { fcmTokens: ['a1', 'shared', 'a2'] });
-    await repo.update(userB.id, { fcmTokens: ['shared', 'b1'] });
+    const users = ctx.app.get(UsersRepository);
+    for (const token of ['a1', 'a2', 'a3']) {
+      await users.assignFcmToken(userA.id, token);
+    }
+    await users.assignFcmToken(userB.id, 'b1');
 
-    await ctx.app
-      .get(UsersRepository)
-      .removeFcmTokens(userA.id, ['a1', 'shared', 'missing']);
+    await users.removeFcmTokens(userA.id, ['a1', 'a3', 'b1', 'missing']);
 
-    expect((await repo.findOneByOrFail({ id: userA.id })).fcmTokens).toEqual([
-      'a2',
-    ]);
-    expect((await repo.findOneByOrFail({ id: userB.id })).fcmTokens).toEqual([
-      'shared',
-      'b1',
-    ]);
+    expect(await fcmTokensOf(ctx, userA.id)).toEqual(['a2']);
+    expect(await fcmTokensOf(ctx, userB.id)).toEqual(['b1']);
   });
 });

@@ -17,11 +17,12 @@ describe('NotificationDeliveryConsumer', () => {
     toRole: ['user'],
     companyId: 'company-a',
   };
-  let notificationsRepository: { findOne: ReturnType<typeof vi.fn> };
+  let notificationsRepository: { findWithTargets: ReturnType<typeof vi.fn> };
   let usersRepository: {
     findUsersByIds: ReturnType<typeof vi.fn>;
     findUsersByRoles: ReturnType<typeof vi.fn>;
     removeFcmTokens: ReturnType<typeof vi.fn>;
+    findPushRecipients: ReturnType<typeof vi.fn>;
   };
   let socketGateway: { emitToUser: ReturnType<typeof vi.fn> };
   let pushSender: {
@@ -36,17 +37,16 @@ describe('NotificationDeliveryConsumer', () => {
 
   beforeEach(() => {
     notificationsRepository = {
-      findOne: vi.fn().mockResolvedValue(notification),
+      findWithTargets: vi.fn().mockResolvedValue(notification),
     };
     usersRepository = {
-      findUsersByIds: vi
-        .fn()
-        .mockResolvedValue([{ id: 'u1', fcmTokens: ['t1'] }]),
-      findUsersByRoles: vi.fn().mockResolvedValue([
+      findUsersByIds: vi.fn().mockResolvedValue([{ id: 'u1' }]),
+      findUsersByRoles: vi.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]),
+      removeFcmTokens: vi.fn().mockResolvedValue(undefined),
+      findPushRecipients: vi.fn().mockResolvedValue([
         { id: 'u1', fcmTokens: ['t1'] },
         { id: 'u2', fcmTokens: ['t2', 't3'] },
       ]),
-      removeFcmTokens: vi.fn().mockResolvedValue(undefined),
     };
     socketGateway = { emitToUser: vi.fn() };
     pushSender = {
@@ -95,6 +95,10 @@ describe('NotificationDeliveryConsumer', () => {
   it('removes only the tokens FCM reported as invalid', async () => {
     await consumer.sendPush({ notificationId: 'n1' });
 
+    expect(usersRepository.findPushRecipients).toHaveBeenCalledWith([
+      'u1',
+      'u2',
+    ]);
     expect(usersRepository.removeFcmTokens).toHaveBeenCalledTimes(1);
     expect(usersRepository.removeFcmTokens).toHaveBeenCalledWith('u2', [
       't2',
@@ -109,7 +113,7 @@ describe('NotificationDeliveryConsumer', () => {
   });
 
   it('does nothing for a notification that no longer exists', async () => {
-    notificationsRepository.findOne.mockResolvedValue(null);
+    notificationsRepository.findWithTargets.mockResolvedValue(null);
 
     await consumer.emitToSockets({ notificationId: 'gone' });
     await consumer.sendPush({ notificationId: 'gone' });
@@ -119,7 +123,7 @@ describe('NotificationDeliveryConsumer', () => {
   });
 
   it('does not query users for a global notification by role', async () => {
-    notificationsRepository.findOne.mockResolvedValue({
+    notificationsRepository.findWithTargets.mockResolvedValue({
       ...notification,
       toUser: [],
       companyId: null,

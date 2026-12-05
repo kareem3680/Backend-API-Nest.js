@@ -8,6 +8,7 @@ import {
 import { Repository } from 'typeorm';
 import { randomInt } from 'crypto';
 import { User } from '../../entities/user.entity.js';
+import { PasswordResetCode } from '../../entities/password-reset-code.entity.js';
 import { ResetCodeMail } from '../mails/reset-code.mail.js';
 import { EmailSender } from '../../../../shared/email/email-sender.service.js';
 import { CacheService } from '../../../../shared/cache/cache.service.js';
@@ -43,6 +44,8 @@ export class ResetCodeEmailConsumer {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    @InjectRepository(PasswordResetCode)
+    private readonly resetCodes: Repository<PasswordResetCode>,
     private readonly cacheService: CacheService,
     private readonly emailSender: EmailSender,
   ) {}
@@ -68,13 +71,14 @@ export class ResetCodeEmailConsumer {
     }
 
     const code = randomInt(100000, 1000000).toString();
-    await this.userRepository.update(
-      { id: userId },
+    await this.resetCodes.upsert(
       {
-        passwordResetCode: sha256Hex(code),
-        passwordResetCodeExpiresAt: new Date(Date.now() + RESET_CODE_TTL_MS),
-        passwordResetCodeVerified: false,
+        userId,
+        codeHash: sha256Hex(code),
+        expiresAt: new Date(Date.now() + RESET_CODE_TTL_MS),
+        verified: false,
       },
+      ['userId'],
     );
     await this.cacheService.deleteCounter(resetAttemptsKey(userId));
 

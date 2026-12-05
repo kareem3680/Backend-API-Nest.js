@@ -17,8 +17,11 @@ import { isPasswordHash } from '../../../common/utils/password-hash.util.js';
 
 @Entity('users')
 @Unique(['companyId', 'jobId'])
-@Index(['email'], { unique: true })
 @Index(['companyId'])
+@Index('users_single_super_admin_idx', ['role'], {
+  unique: true,
+  where: `"role" = 'super-admin'`,
+})
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -40,38 +43,6 @@ export class User {
 
   @Column({ type: 'timestamp', nullable: true, name: 'changed_password_at' })
   changedPasswordAt!: Date | null;
-
-  @Column({ type: 'varchar', nullable: true, name: 'password_reset_code' })
-  passwordResetCode!: string | null;
-
-  @Column({
-    type: 'timestamp',
-    nullable: true,
-    name: 'password_reset_code_expires_at',
-  })
-  passwordResetCodeExpiresAt!: Date | null;
-
-  @Column({
-    type: 'boolean',
-    nullable: true,
-    name: 'password_reset_code_verified',
-  })
-  passwordResetCodeVerified!: boolean | null;
-
-  @Column({
-    type: 'timestamp',
-    nullable: true,
-    name: 'last_reset_code_sent_at',
-  })
-  lastResetCodeSentAt!: Date | null;
-
-  @Column({
-    type: 'json',
-    nullable: true,
-    name: 'reset_code_requests',
-    default: [],
-  })
-  resetCodeRequests!: Date[];
 
   @Column({ type: 'boolean', default: true })
   active!: boolean;
@@ -98,15 +69,6 @@ export class User {
 
   @Column({ type: 'uuid', nullable: true, name: 'company_id' })
   companyId!: string | null;
-
-  @Column({ type: 'json', name: 'fcm_tokens', default: [] })
-  fcmTokens!: string[];
-
-  @Column({ type: 'varchar', nullable: true, name: 'refresh_token' })
-  refreshToken!: string | null;
-
-  @Column({ type: 'timestamp', nullable: true, name: 'refresh_token_expires' })
-  refreshTokenExpires!: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;

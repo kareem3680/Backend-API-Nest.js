@@ -2,10 +2,10 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import {
   createE2eApp,
-  createUser,
   E2eContext,
   tokensFor,
   waitFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 describe('Dead letters (e2e)', () => {
@@ -20,7 +20,7 @@ describe('Dead letters (e2e)', () => {
 
   beforeAll(async () => {
     ctx = await createE2eApp();
-    const root = await createUser(ctx, 'dead-root', 'super-admin', null);
+    const root = await superAdminFor(ctx);
     token = (await tokensFor(ctx, root)).accessToken;
     // A welcome email for a user that no longer exists: requeued, the consumer skips it.
     await ctx.dataSource.query(

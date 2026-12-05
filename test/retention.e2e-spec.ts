@@ -76,8 +76,8 @@ describe('Retention (e2e)', () => {
     const { accessToken } = await tokensFor(ctx, reader);
     const [id] = await insertNotifications(1, 1, 'retention-cached');
     await ctx.dataSource.query(
-      `UPDATE notifications SET to_user = $1 WHERE id = $2`,
-      [JSON.stringify([reader.id]), id],
+      `INSERT INTO notification_target_users (notification_id, user_id) VALUES ($1, $2)`,
+      [id, reader.id],
     );
     const listIds = async () => {
       const res = await request(ctx.app.getHttpServer())

@@ -9,6 +9,12 @@ import { AuthService } from '../src/modules/identity/auth/auth.service.js';
 import { CacheService } from '../src/shared/cache/cache.service.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
+import { UserFcmToken } from '../src/modules/identity/entities/user-fcm-token.entity.js';
+import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
+import {
+  NotificationsRepository,
+  type NotificationTargets,
+} from '../src/modules/notifications/repository/notifications.repository.js';
 import type { UserRole } from '../src/common/constants/index.js';
 
 export interface E2eContext {
@@ -103,6 +109,37 @@ export async function createUser(
       active: true,
     }),
   );
+}
+
+// Only one super admin may exist, so the suites share it.
+export async function superAdminFor(ctx: E2eContext): Promise<User> {
+  const existing = await ctx.dataSource
+    .getRepository(User)
+    .findOneBy({ role: 'super-admin' });
+  return existing ?? createUser(ctx, 'root', 'super-admin', null);
+}
+
+export async function createNotification(
+  ctx: E2eContext,
+  data: Partial<Notification>,
+  targets: Partial<NotificationTargets>,
+): Promise<Notification> {
+  return ctx.app
+    .get(NotificationsRepository)
+    .createWithTargets(
+      { title: 'Notification', message: 'Hello', ...data },
+      { toUser: [], toRole: [], ...targets },
+    );
+}
+
+export async function fcmTokensOf(
+  ctx: E2eContext,
+  userId: string,
+): Promise<string[]> {
+  const rows = await ctx.dataSource
+    .getRepository(UserFcmToken)
+    .find({ where: { userId }, order: { token: 'ASC' } });
+  return rows.map((row) => row.token);
 }
 
 export async function tokensFor(

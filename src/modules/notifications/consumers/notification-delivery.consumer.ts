@@ -79,7 +79,9 @@ export class NotificationDeliveryConsumer {
 
     const { notification, recipients } = delivery;
     const result = await this.pushSender.sendToUsers(
-      recipients,
+      await this.usersRepository.findPushRecipients(
+        recipients.map((user) => user.id),
+      ),
       notification.title,
       notification.message,
       {
@@ -119,7 +121,7 @@ export class NotificationDeliveryConsumer {
     notificationId: string,
   ): Promise<{ notification: Notification; recipients: User[] } | null> {
     const notification =
-      await this.notificationsRepository.findOne(notificationId);
+      await this.notificationsRepository.findWithTargets(notificationId);
     if (!notification) {
       return null;
     }

@@ -48,7 +48,8 @@
   },
   "notification": {
     "invalidStatus": "status must be \"read\" or \"unread\"",
-    "notFound": "Notification not found or you don't have permission"
+    "notFound": "Notification not found or you don't have permission",
+    "companyRequired": "companyId is required to send to roles"
   },
   "password": {
     "invalidCode": "Invalid or expired reset code",

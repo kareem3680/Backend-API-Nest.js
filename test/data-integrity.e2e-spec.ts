@@ -7,9 +7,11 @@ import { RefreshToken } from '../src/modules/identity/entities/refresh-token.ent
 import {
   createCompany,
   createE2eApp,
+  createNotification,
   createUser,
   E2eContext,
   tokensFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 type Tokens = { accessToken: string; refreshToken: string };
@@ -63,7 +65,7 @@ describe('Data integrity (e2e)', () => {
   beforeAll(async () => {
     ctx = await createE2eApp();
     tokens = {};
-    superAdmin = await createUser(ctx, 'root', 'super-admin', null);
+    superAdmin = await superAdminFor(ctx);
     await signIn(superAdmin);
   });
 
@@ -84,16 +86,11 @@ describe('Data integrity (e2e)', () => {
       await signIn(first);
       await signIn(second);
 
-      const repo = ctx.dataSource.getRepository(Notification);
       roleNotification = (
-        await repo.save(
-          repo.create({
-            title: 'Role',
-            message: 'Company wide',
-            toRole: ['user'],
-            toUser: [],
-            companyId: company.id,
-          }),
+        await createNotification(
+          ctx,
+          { title: 'Role', message: 'Company wide', companyId: company.id },
+          { toRole: ['user'] },
         )
       ).id;
     });
@@ -389,15 +386,10 @@ describe('Data integrity (e2e)', () => {
       const company = await createCompany(ctx, 'delete');
       const member = await createUser(ctx, 'doomed', 'user', company.id);
       await signIn(member);
-      const notifications = ctx.dataSource.getRepository(Notification);
-      const notification = await notifications.save(
-        notifications.create({
-          title: 'Company',
-          message: 'Scoped',
-          toRole: ['user'],
-          toUser: [],
-          companyId: company.id,
-        }),
+      const notification = await createNotification(
+        ctx,
+        { title: 'Company', message: 'Scoped', companyId: company.id },
+        { toRole: ['user'] },
       );
       await request(server())
         .patch(api(`/notifications/mark/${notification.id}`))

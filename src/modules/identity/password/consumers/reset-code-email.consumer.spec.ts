@@ -3,6 +3,7 @@ import { Repository } from 'typeorm';
 import { ResetCodeEmailConsumer } from './reset-code-email.consumer.js';
 import { ResetCodeMail } from '../mails/reset-code.mail.js';
 import { User } from '../../entities/user.entity.js';
+import { PasswordResetCode } from '../../entities/password-reset-code.entity.js';
 import { EmailSender } from '../../../../shared/email/email-sender.service.js';
 import { CacheService } from '../../../../shared/cache/cache.service.js';
 import { sha256Hex } from '../../../../common/utils/token-hash.util.js';
@@ -14,7 +15,8 @@ describe('ResetCodeEmailConsumer', () => {
       signal,
       message: { id: 'msg-1', createdAt },
     }) as unknown as OutboxHandlerContext;
-  let userRepository: Record<'findOne' | 'update', ReturnType<typeof vi.fn>>;
+  let userRepository: { findOne: ReturnType<typeof vi.fn> };
+  let resetCodes: { upsert: ReturnType<typeof vi.fn> };
   let cacheService: { deleteCounter: ReturnType<typeof vi.fn> };
   let emailSender: { send: ReturnType<typeof vi.fn> };
   let consumer: ResetCodeEmailConsumer;
@@ -24,12 +26,13 @@ describe('ResetCodeEmailConsumer', () => {
       findOne: vi
         .fn()
         .mockResolvedValue({ id: 'u1', name: 'Ann', email: 'a@example.com' }),
-      update: vi.fn().mockResolvedValue(undefined),
     };
+    resetCodes = { upsert: vi.fn().mockResolvedValue(undefined) };
     cacheService = { deleteCounter: vi.fn().mockResolvedValue(undefined) };
     emailSender = { send: vi.fn().mockResolvedValue(undefined) };
     consumer = new ResetCodeEmailConsumer(
       userRepository as unknown as Repository<User>,
+      resetCodes as unknown as Repository<PasswordResetCode>,
       cacheService as unknown as CacheService,
       emailSender as unknown as EmailSender,
     );
@@ -47,12 +50,13 @@ describe('ResetCodeEmailConsumer', () => {
     expect(mail).toBe(ResetCodeMail);
     expect(options.to).toBe('a@example.com');
     expect(options.data.code).toMatch(/^\d{6}$/);
-    expect(userRepository.update).toHaveBeenCalledWith(
-      { id: 'u1' },
+    expect(resetCodes.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        passwordResetCode: sha256Hex(options.data.code),
-        passwordResetCodeVerified: false,
+        userId: 'u1',
+        codeHash: sha256Hex(options.data.code),
+        verified: false,
       }),
+      ['userId'],
     );
     expect(cacheService.deleteCounter).toHaveBeenCalledWith(
       'password-reset:attempts:u1',
@@ -66,9 +70,8 @@ describe('ResetCodeEmailConsumer', () => {
     const codes = emailSender.send.mock.calls.map(
       ([, , options]) => (options as { data: { code: string } }).data.code,
     );
-    const hashes = userRepository.update.mock.calls.map(
-      ([, values]) =>
-        (values as { passwordResetCode: string }).passwordResetCode,
+    const hashes = resetCodes.upsert.mock.calls.map(
+      ([values]) => (values as { codeHash: string }).codeHash,
     );
     expect(hashes).toEqual(codes.map((code) => sha256Hex(code)));
   });
@@ -93,7 +96,7 @@ describe('ResetCodeEmailConsumer', () => {
       contextAt(Date.now() - 11 * 60_000),
     );
 
-    expect(userRepository.update).not.toHaveBeenCalled();
+    expect(resetCodes.upsert).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 
@@ -105,7 +108,7 @@ describe('ResetCodeEmailConsumer', () => {
       contextAt(Date.now()),
     );
 
-    expect(userRepository.update).not.toHaveBeenCalled();
+    expect(resetCodes.upsert).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 });

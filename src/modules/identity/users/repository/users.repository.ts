@@ -1,18 +1,22 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, In } from 'typeorm';
 import { User } from '../../entities/user.entity.js';
+import { UserFcmToken } from '../../entities/user-fcm-token.entity.js';
 import { Company } from '../../entities/company.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../dto/user-response.dto.js';
+import type { UserTokenInfo } from '../../../../shared/push/interfaces/push.interface.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
   constructor(
     @InjectRepository(User)
     repository: Repository<User>,
+    @InjectRepository(UserFcmToken)
+    private readonly fcmTokens: Repository<UserFcmToken>,
     private dataSource: DataSource,
   ) {
     super(repository);
@@ -80,7 +84,6 @@ export class UsersRepository extends BaseRepository<User> {
         role: true,
         companyId: true,
         active: true,
-        fcmTokens: true,
         changedPasswordAt: true,
         jobId: true,
         company: { id: true, active: true },
@@ -89,38 +92,39 @@ export class UsersRepository extends BaseRepository<User> {
     });
   }
 
+  /** Gives the device token to this user, taking it from any other account. */
   async assignFcmToken(userId: string, token: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      await manager
-        .createQueryBuilder()
-        .update(User)
-        .set({ fcmTokens: () => '(fcm_tokens::jsonb - :token)::json' })
-        .where('id != :userId', { userId })
-        .andWhere('fcm_tokens::jsonb @> jsonb_build_array(:token::text)')
-        .setParameter('token', token)
-        .execute();
-
-      const user = await manager.findOne(User, {
-        where: { id: userId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (user && !user.fcmTokens.includes(token)) {
-        await manager.update(User, userId, {
-          fcmTokens: [...user.fcmTokens, token],
-        });
-      }
-    });
+    await this.fcmTokens
+      .createQueryBuilder()
+      .insert()
+      .values({ token, userId })
+      .orUpdate(['user_id', 'created_at'], ['token'])
+      .execute();
   }
 
   async removeFcmTokens(userId: string, tokens: string[]): Promise<void> {
-    await this.repository
-      .createQueryBuilder()
-      .update(User)
-      .set({ fcmTokens: () => '(fcm_tokens::jsonb - :tokens::text[])::json' })
-      .where('id = :userId', { userId })
-      .andWhere('fcm_tokens::jsonb ?| :tokens::text[]')
-      .setParameter('tokens', tokens)
-      .execute();
+    await this.fcmTokens.delete({ userId, token: In(tokens) });
+  }
+
+  async removeAllFcmTokens(userId: string): Promise<void> {
+    await this.fcmTokens.delete({ userId });
+  }
+
+  async findPushRecipients(userIds: string[]): Promise<UserTokenInfo[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const rows = await this.fcmTokens.find({
+      where: { userId: In(userIds) },
+      select: { userId: true, token: true },
+    });
+    const tokensByUser = new Map<string, string[]>(
+      userIds.map((id) => [id, []]),
+    );
+    for (const row of rows) {
+      tokensByUser.get(row.userId)?.push(row.token);
+    }
+    return [...tokensByUser].map(([id, fcmTokens]) => ({ id, fcmTokens }));
   }
 
   async countByCompany(companyId: string): Promise<number> {

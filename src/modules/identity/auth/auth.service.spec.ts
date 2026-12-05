@@ -5,7 +5,6 @@ import {
   RefreshTokenError,
   TokenService,
 } from '@nestjs/authentication';
-import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service.js';
 import { SESSION_ERRORS } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
@@ -21,6 +20,7 @@ describe('AuthService tokens', () => {
     findWithCompany: ReturnType<typeof vi.fn>;
     findByEmailWithPassword: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    removeAllFcmTokens: ReturnType<typeof vi.fn>;
   };
   let storedHashes: Map<string, string>;
   const hasher = new PasswordHasher({ logN: 11 });
@@ -34,7 +34,6 @@ describe('AuthService tokens', () => {
       companyId: 'company-a',
       company: Object.assign(new Company(), { id: 'company-a', active: true }),
       active: true,
-      fcmTokens: [],
     });
     usersRepository = {
       findOne: vi.fn().mockImplementation(() => Promise.resolve(user)),
@@ -43,6 +42,7 @@ describe('AuthService tokens', () => {
         Promise.resolve(email === 'a@example.com' ? user : null),
       ),
       update: vi.fn().mockResolvedValue(undefined),
+      removeAllFcmTokens: vi.fn().mockResolvedValue(undefined),
     };
     storedHashes = new Map();
     Object.assign(usersRepository, {
@@ -83,20 +83,19 @@ describe('AuthService tokens', () => {
       expect(storedHashes.size).toBe(0);
     });
 
-    it('replaces a legacy bcrypt hash with scrypt on sign-in', async () => {
-      user.password = await bcrypt.hash('Secret123', 8);
+    it('refuses a legacy bcrypt hash, and keeps it', async () => {
+      // bcrypt('Passw0rd', 8): such a password has to be reset.
+      user.password =
+        '$2b$08$PO0j2J.W1BCf/eX9ZP4HleRHJ/meOLvUx8Wt3GSYlryP7riEzmvDm';
 
       await expect(
-        service.validateUser('a@example.com', 'Secret123'),
-      ).resolves.toBe(user);
-
-      const rehashed = storedHashes.get('user-1')!;
-      expect(rehashed).toMatch(/^\$scrypt\$/);
-      await expect(hasher.verify('Secret123', rehashed)).resolves.toBe(true);
+        service.validateUser('a@example.com', 'Passw0rd'),
+      ).resolves.toBeNull();
+      expect(storedHashes.size).toBe(0);
     });
 
     it('does not revert a password changed during sign-in', async () => {
-      const legacy = await bcrypt.hash('Old12345', 8);
+      const legacy = await new PasswordHasher({ logN: 10 }).hash('Old12345');
       user.password = legacy;
       const changed = await hasher.hash('New12345');
       usersRepository.findByEmailWithPassword.mockImplementationOnce(() => {
@@ -111,8 +110,8 @@ describe('AuthService tokens', () => {
       expect(user.password).toBe(changed);
     });
 
-    it('keeps a legacy hash when the password is wrong', async () => {
-      user.password = await bcrypt.hash('Secret123', 8);
+    it('keeps an outdated hash when the password is wrong', async () => {
+      user.password = await new PasswordHasher({ logN: 10 }).hash('Secret123');
 
       await expect(
         service.validateUser('a@example.com', 'wrong'),
@@ -197,6 +196,7 @@ describe('AuthService tokens', () => {
 
     await service.logout('user-1');
 
+    expect(usersRepository.removeAllFcmTokens).toHaveBeenCalledWith('user-1');
     await expect(service.refreshToken(phone.refreshToken)).rejects.toThrow(
       RefreshTokenError,
     );

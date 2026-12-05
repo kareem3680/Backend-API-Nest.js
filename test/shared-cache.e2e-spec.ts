@@ -5,6 +5,7 @@ import {
   createUser,
   E2eContext,
   tokensFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 // Two instances share one Redis: a write on one must refresh what the other serves from cache.
@@ -28,7 +29,7 @@ describe('Cache shared between instances (e2e)', () => {
   it('serves a notification sent through the other instance', async () => {
     const company = await createCompany(first, 'shared-cache');
     const reader = await createUser(first, 'shared-reader', 'user', company.id);
-    const sender = await createUser(first, 'shared-root', 'super-admin', null);
+    const sender = await superAdminFor(first);
     const readerToken = (await tokensFor(first, reader)).accessToken;
     const senderToken = (await tokensFor(second, sender)).accessToken;
 

@@ -6,7 +6,6 @@ import {
   PasswordHasher,
   TokenService,
 } from '@nestjs/authentication';
-import * as bcrypt from 'bcryptjs';
 import { LoginDto } from './dto/login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
@@ -14,7 +13,6 @@ import { UsersRepository } from '../users/repository/users.repository.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
-import { isLegacyBcryptHash } from '../../../common/utils/password-hash.util.js';
 import {
   SESSION_ERRORS,
   getSessionError,
@@ -59,26 +57,13 @@ export class AuthService {
 
   /**
    * Checks a password in the same time whether or not the user exists, and
-   * replaces a legacy bcrypt or outdated scrypt hash once the password is known.
+   * replaces an outdated hash once the password is known.
    */
   async verifyPassword(user: User | null, password: string): Promise<boolean> {
     const stored = user?.password;
-
-    if (!user || !stored || !isLegacyBcryptHash(stored)) {
-      const valid = await this.passwordHasher.verify(password, stored);
-      if (valid && user && this.passwordHasher.needsRehash(stored!)) {
-        await this.storePasswordHash(user, password, stored!);
-      }
-      return valid;
-    }
-
-    // bcrypt at cost 8 is far cheaper than scrypt: the dummy check keeps the timing of an unknown email.
-    const [valid] = await Promise.all([
-      bcrypt.compare(password, stored),
-      this.passwordHasher.verify(password, undefined),
-    ]);
-    if (valid) {
-      await this.storePasswordHash(user, password, stored);
+    const valid = await this.passwordHasher.verify(password, stored);
+    if (valid && user && this.passwordHasher.needsRehash(stored!)) {
+      await this.storePasswordHash(user, password, stored!);
     }
     return valid;
   }
@@ -111,7 +96,6 @@ export class AuthService {
     this.logger.info('User logged in successfully', {
       userId: user.id,
       fcmTokenProvided: Boolean(loginDto.fcmToken),
-      fcmTokensCount: user.fcmTokens.length,
     });
 
     const response = new AuthResponseDto();
@@ -140,13 +124,7 @@ export class AuthService {
   }
 
   async logout(userId: string): Promise<{ message: string }> {
-    const user = await this.usersRepository.findOne(userId);
-
-    if (user) {
-      user.fcmTokens = [];
-      await this.usersRepository.update(user.id, { fcmTokens: [] });
-    }
-
+    await this.usersRepository.removeAllFcmTokens(userId);
     await this.tokenService.revokeAll(userId);
     this.socketGateway.disconnectUser(userId);
 

@@ -8,7 +8,7 @@ import { SuperAdminSeeder } from '../src/database/seeds/super-admin.seeder.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 
-// The shared e2e database already holds super admins from other suites, so the seed runs
+// The shared e2e database already holds the super admin of the other suites, so the seed runs
 // against a database of its own, created and migrated here.
 describe('Super admin seed (e2e)', () => {
   const sharedUrl = process.env.DATABASE_URL!;

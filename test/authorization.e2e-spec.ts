@@ -7,6 +7,7 @@ import {
   createUser,
   E2eContext,
   tokensFor,
+  superAdminFor,
 } from './e2e-app.js';
 
 type Caller = 'guest' | 'user' | 'admin' | 'superAdmin';
@@ -147,7 +148,7 @@ describe('Authorization (e2e)', () => {
     const users = {
       user: await createUser(ctx, 'authz-user', 'user', company.id),
       admin: await createUser(ctx, 'authz-admin', 'admin', null),
-      superAdmin: await createUser(ctx, 'authz-root', 'super-admin', null),
+      superAdmin: await superAdminFor(ctx),
     };
     for (const caller of ['user', 'admin', 'superAdmin'] as const) {
       accessTokens[caller] = (await tokensFor(ctx, users[caller])).accessToken;
