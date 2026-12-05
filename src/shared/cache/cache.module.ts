@@ -9,6 +9,9 @@ import { LoggerService } from '../../common/utils/logger.util.js';
 const MAX_RECONNECT_DELAY_MS = 5000;
 // How long a cache call waits for Redis to (re)connect before it falls back to the database.
 const CONNECT_WAIT_MS = 250;
+// How long a sent command waits for its reply, so a Redis that stops answering without
+// closing the connection (a network partition) also falls back to the database.
+const COMMAND_TIMEOUT_MS = 500;
 
 @Global()
 @Module({
@@ -24,6 +27,10 @@ const CONNECT_WAIT_MS = 250;
           {
             url: config.url,
             disableOfflineQueue: true,
+            commandOptions: {
+              timeout: COMMAND_TIMEOUT_MS,
+              rejectInFlight: true,
+            },
             socket: {
               connectTimeout: Number(config.connectTimeout),
               reconnectStrategy: (retries: number) =>

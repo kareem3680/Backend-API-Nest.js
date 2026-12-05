@@ -8,6 +8,7 @@ import { NotificationRecipient } from '../interfaces/notification-recipient.inte
 
 // Must outlive every entry cached under a version, so an expired version never resurrects stale entries.
 const VERSION_TTL_SECONDS = 3600;
+const GLOBAL_VERSION_KEY = 'notifications:version:global';
 
 @Injectable()
 export class NotificationCache {
@@ -24,13 +25,14 @@ export class NotificationCache {
   }
 
   private async buildScope(recipient: NotificationRecipient): Promise<string> {
-    const [userVersion, companyVersion] = await Promise.all([
+    const [userVersion, companyVersion, globalVersion] = await Promise.all([
       this.cacheService.get<string>(this.userVersionKey(recipient.userId)),
       recipient.companyId
         ? this.cacheService.get<string>(
             this.companyVersionKey(recipient.companyId),
           )
         : null,
+      this.cacheService.get<string>(GLOBAL_VERSION_KEY),
     ]);
 
     return [
@@ -39,6 +41,7 @@ export class NotificationCache {
       recipient.companyId ?? 'global',
       userVersion ?? '0',
       companyVersion ?? '0',
+      globalVersion ?? '0',
     ].join(':');
   }
 
@@ -147,6 +150,15 @@ export class NotificationCache {
     this.logger.debug('Invalidated notification cache for users', {
       count: userIds.length,
     });
+  }
+
+  async invalidateAll(): Promise<void> {
+    await this.cacheService.set(
+      GLOBAL_VERSION_KEY,
+      randomUUID(),
+      VERSION_TTL_SECONDS,
+    );
+    this.logger.debug('Invalidated the whole notification cache');
   }
 
   async invalidateCompany(companyId: string): Promise<void> {

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { LocksContext, OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { NotificationsRepository } from '../repository/notifications.repository.js';
+import { NotificationCache } from '../cache/notification.cache.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
@@ -16,6 +17,7 @@ export class NotificationRetentionJob {
     private readonly notificationsRepository: NotificationsRepository,
     private readonly locksContext: LocksContext,
     private readonly metrics: AppMetrics,
+    private readonly notificationCache: NotificationCache,
   ) {}
 
   // Read or unread alike; batches keep each DELETE short.
@@ -43,6 +45,9 @@ export class NotificationRetentionJob {
       }
     }
 
+    if (deleted > 0) {
+      await this.notificationCache.invalidateAll();
+    }
     this.logger.info('Old notifications deleted', {
       deleted,
       olderThanDays: NOTIFICATION_RETENTION_DAYS,

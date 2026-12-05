@@ -69,35 +69,31 @@ export class PasswordService {
     }
 
     const attemptsKey = this.attemptsKey(user.id);
-    // Fails closed: without Redis the attempt limit cannot be enforced, so no code is checked.
-    const attempts =
-      (await this.cacheService.getOrFail<number>(attemptsKey)) ?? 0;
+    // Every attempt is counted before the code is compared, atomically, so concurrent guesses
+    // cannot pass the limit. Fails closed: without Redis no code is checked.
+    const attempt = await this.cacheService.incrementOrFail(
+      attemptsKey,
+      RESET_CODE_TTL_MS / 1000,
+    );
 
     if (
-      attempts >= MAX_VERIFY_ATTEMPTS ||
+      attempt > MAX_VERIFY_ATTEMPTS ||
       !matchesSha256Hex(code, user.passwordResetCode)
     ) {
-      const failedAttempts = attempts + 1;
-      if (failedAttempts >= MAX_VERIFY_ATTEMPTS) {
+      if (attempt >= MAX_VERIFY_ATTEMPTS) {
         this.clearResetCode(user);
         await this.userRepository.save(user);
-        await this.cacheService.del(attemptsKey);
+        await this.cacheService.deleteCounter(attemptsKey);
         this.logger.warn('Reset code invalidated after failed attempts', {
           userId: user.id,
         });
-      } else {
-        await this.cacheService.setOrFail(
-          attemptsKey,
-          failedAttempts,
-          RESET_CODE_TTL_MS / 1000,
-        );
       }
       throw new UnauthorizedException(INVALID_CODE_MESSAGE);
     }
 
     user.passwordResetCodeVerified = true;
     await this.userRepository.save(user);
-    await this.cacheService.del(attemptsKey);
+    await this.cacheService.deleteCounter(attemptsKey);
 
     this.logger.info('Reset code verified successfully', { userId: user.id });
   }
@@ -222,7 +218,7 @@ export class PasswordService {
     user.resetCodeRequests = [...recentRequests, new Date(now)];
 
     await this.userRepository.save(user);
-    await this.cacheService.del(this.attemptsKey(user.id));
+    await this.cacheService.deleteCounter(this.attemptsKey(user.id));
 
     try {
       await this.emailService.sendEmail({

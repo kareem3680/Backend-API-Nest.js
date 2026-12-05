@@ -6,6 +6,11 @@ import type KeyvRedis from '@keyv/redis';
 import { redisConfig } from '../../config/redis.config.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 
+const INCREMENT_WITH_TTL = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return count`;
+
 @Injectable()
 export class CacheService {
   private readonly logger = new LoggerService(CacheService.name);
@@ -30,12 +35,40 @@ export class CacheService {
     return this.cacheManager.stores[0];
   }
 
+  private redisClient() {
+    return (this.redisStore.store as KeyvRedis<unknown>).getClient();
+  }
+
   // cache-manager and Keyv turn Redis failures into misses, so Redis itself is asked.
   async ping(): Promise<void> {
-    const client = await (
-      this.redisStore.store as KeyvRedis<unknown>
-    ).getClient();
-    await client.ping();
+    await (await this.redisClient()).ping();
+  }
+
+  // Counters live outside Keyv (plain Redis integers), so they are only read through these methods.
+  // Throws while Redis is unavailable, for limits a security check depends on; the first
+  // increment starts the TTL.
+  async incrementOrFail(
+    key: string,
+    ttl: number,
+    namespace?: string,
+  ): Promise<number> {
+    const count = await (
+      await this.redisClient()
+    ).eval(INCREMENT_WITH_TTL, {
+      keys: [this.buildKey(key, namespace)],
+      arguments: [String(ttl)],
+    });
+    return Number(count);
+  }
+
+  async deleteCounter(key: string, namespace?: string): Promise<void> {
+    try {
+      await (await this.redisClient()).del(this.buildKey(key, namespace));
+    } catch (error) {
+      this.logger.error(`Cache counter delete error: ${key}`, {
+        stack: (error as Error).stack,
+      });
+    }
   }
 
   private async read<T>(fullKey: string): Promise<T | null> {
@@ -46,30 +79,6 @@ export class CacheService {
     }
     this.logger.debug(`Cache MISS: ${fullKey}`);
     return null;
-  }
-
-  // For values a security check depends on: while Redis is unavailable these throw instead of
-  // reading a miss or dropping the write.
-  async getOrFail<T>(key: string, namespace?: string): Promise<T | null> {
-    await this.ping();
-    return this.read<T>(this.buildKey(key, namespace));
-  }
-
-  async setOrFail(
-    key: string,
-    value: unknown,
-    ttl: number,
-    namespace?: string,
-  ): Promise<void> {
-    await this.ping();
-    const written = await this.redisStore.set(
-      this.buildKey(key, namespace),
-      value,
-      ttl * 1000,
-    );
-    if (!written) {
-      throw new Error('Cache write failed');
-    }
   }
 
   async get<T>(key: string, namespace?: string): Promise<T | null> {

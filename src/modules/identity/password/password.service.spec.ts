@@ -11,9 +11,9 @@ import { sha256Hex } from '../../../common/utils/token-hash.util.js';
 
 describe('PasswordService reset flow', () => {
   let users: Map<string, User>;
-  let cache: Map<string, unknown>;
+  let counters: Map<string, number>;
   let cacheService: Record<
-    'getOrFail' | 'setOrFail' | 'del',
+    'incrementOrFail' | 'deleteCounter',
     ReturnType<typeof vi.fn>
   >;
   let emailService: { sendEmail: ReturnType<typeof vi.fn> };
@@ -41,7 +41,7 @@ describe('PasswordService reset flow', () => {
 
   beforeEach(() => {
     users = new Map();
-    cache = new Map();
+    counters = new Map();
     emailService = { sendEmail: vi.fn().mockResolvedValue(true) };
 
     const userRepository = {
@@ -51,14 +51,15 @@ describe('PasswordService reset flow', () => {
       save: vi.fn((user: User) => Promise.resolve(user)),
     };
     cacheService = {
-      getOrFail: vi.fn((key: string) =>
-        Promise.resolve(cache.get(key) ?? null),
-      ),
-      setOrFail: vi.fn((key: string, value: unknown) => {
-        cache.set(key, value);
+      incrementOrFail: vi.fn((key: string) => {
+        const count = (counters.get(key) ?? 0) + 1;
+        counters.set(key, count);
+        return Promise.resolve(count);
+      }),
+      deleteCounter: vi.fn((key: string) => {
+        counters.delete(key);
         return Promise.resolve();
       }),
-      del: vi.fn((key: string) => Promise.resolve(cache.delete(key))),
     };
     const authService = {
       reissueTokens: vi
@@ -139,10 +140,25 @@ describe('PasswordService reset flow', () => {
     ).rejects.toThrow(UnauthorizedException);
   });
 
+  it('accepts no code after 5 concurrent attempts, the right one included', async () => {
+    const user = buildUser('a@example.com', pendingCode('123456'));
+    users.set(user.email!, user);
+
+    const results = await Promise.allSettled([
+      ...Array.from({ length: 5 }, () =>
+        service.verifyResetCode('a@example.com', '000000'),
+      ),
+      service.verifyResetCode('a@example.com', '123456'),
+    ]);
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(user.passwordResetCodeVerified).not.toBe(true);
+  });
+
   it('checks no code while the attempt counter is unavailable', async () => {
     const user = buildUser('a@example.com', pendingCode('123456'));
     users.set(user.email!, user);
-    cacheService.getOrFail.mockRejectedValue(new Error('Redis down'));
+    cacheService.incrementOrFail.mockRejectedValue(new Error('Redis down'));
 
     await expect(
       service.verifyResetCode('a@example.com', '123456'),

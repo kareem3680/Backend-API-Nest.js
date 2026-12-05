@@ -1,9 +1,16 @@
+import request from 'supertest';
 import { In } from 'typeorm';
 import { Notification } from '../src/modules/notifications/entities/notification.entity.js';
 import { NotificationRead } from '../src/modules/notifications/entities/notification-read.entity.js';
 import { NotificationRetentionJob } from '../src/modules/notifications/jobs/notification-retention.job.js';
 import { OutboxHousekeepingJob } from '../src/shared/outbox/outbox-housekeeping.job.js';
-import { createE2eApp, createUser, E2eContext } from './e2e-app.js';
+import {
+  createCompany,
+  createE2eApp,
+  createUser,
+  E2eContext,
+  tokensFor,
+} from './e2e-app.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -56,6 +63,40 @@ describe('Retention (e2e)', () => {
       .getRepository(NotificationRead)
       .findBy({ userId: reader.id });
     expect(reads.map((read) => read.notificationId)).toEqual([recent[0]]);
+  });
+
+  it('drops cached notification lists and counts after deleting', async () => {
+    const company = await createCompany(ctx, 'retention-cached');
+    const reader = await createUser(
+      ctx,
+      'retention-cached',
+      'user',
+      company.id,
+    );
+    const { accessToken } = await tokensFor(ctx, reader);
+    const [id] = await insertNotifications(1, 1, 'retention-cached');
+    await ctx.dataSource.query(
+      `UPDATE notifications SET to_user = $1 WHERE id = $2`,
+      [JSON.stringify([reader.id]), id],
+    );
+    const listIds = async () => {
+      const res = await request(ctx.app.getHttpServer())
+        .get('/api/v1/notifications')
+        .set({ Authorization: `Bearer ${accessToken}` })
+        .expect(200);
+      return (res.body as { data: { data: { id: string }[] } }).data.data.map(
+        (notification) => notification.id,
+      );
+    };
+    expect(await listIds()).toEqual([id]);
+
+    await ctx.dataSource.query(
+      `UPDATE notifications SET created_at = now() - interval '91 days' WHERE id = $1`,
+      [id],
+    );
+    await ctx.app.get(NotificationRetentionJob).purgeOldNotifications();
+
+    expect(await listIds()).toEqual([]);
   });
 
   it('skips a run while another one holds the lock', async () => {
