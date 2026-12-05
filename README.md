@@ -237,7 +237,7 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 | `/api/v1/notifications/mark-all`              | PATCH  | Mark all notifications as read                |
 | `/api/v1/notifications/mark/{notificationId}` | PATCH  | Mark specific notification as read            |
 
-Read state is tracked per recipient: when one user reads a notification, it stays unread for every other recipient. A user's notifications are those sent to them directly (`toUser`) and those sent to their role inside their company (`toRole`); the list, unread count, `mark/{notificationId}` and `mark-all` all cover both. Each listed notification's `status` (`read` or `unread`) is the caller's own, and the list can be filtered with `?status=unread` or `?status=read`. Like every other endpoint, notification responses are wrapped as `{ "status": "success", "data": { ... } }`.
+Read state is tracked per recipient: when one user reads a notification, it stays unread for every other recipient. A user's notifications are those sent to them directly (`toUser`) and those sent to their role inside their company (`toRole`); the list, unread count, `mark/{notificationId}` and `mark-all` all cover both. Each listed notification's `status` (`read` or `unread`) is the caller's own, and the list can be filtered by read state (`?status=unread` or `?status=read`), `?module=` and `?importance=` (`low`, `medium` or `high`). Besides pagination, sorting, field selection, date range and search, these are the only filters this list accepts; other query keys answer `400`. Like every other endpoint, notification responses are wrapped as `{ "status": "success", "data": { ... } }`.
 
 ## Notification Delivery Methods
 
@@ -311,7 +311,7 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 
 Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute and each `/forget-password/*` route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
 
-- The app trusts one proxy hop (`trust proxy` = 1): the client address is the last one the proxy added to `X-Forwarded-For`. Run it behind exactly one reverse proxy or load balancer; exposed directly, a client can send its own `X-Forwarded-For` and get a fresh limit with each address.
+- The client address comes from `X-Forwarded-For` as far as `TRUST_PROXY` allows (Express `trust proxy`). The default, `1`, trusts one reverse proxy or load balancer: the address it added. Set the number of proxies when there are more, or their addresses (`10.0.0.0/8, loopback`), and `false` when clients connect directly. A setting that trusts more hops than really exist lets a client send its own `X-Forwarded-For` and get a fresh limit with each address; `true` is refused at startup for that reason.
 - Counters are kept in each instance's memory: with several instances, a client gets the limit once per instance, and a restart clears them.
 
 ---
