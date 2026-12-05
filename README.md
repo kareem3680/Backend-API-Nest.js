@@ -324,7 +324,7 @@ Any SMTP provider works (Amazon SES, Postmark, SendGrid, Resend, Brevo and other
 Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute and each `/forget-password/*` route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
 
 - The client address comes from `X-Forwarded-For` as far as `TRUST_PROXY` allows (Express `trust proxy`). The default, `1`, trusts one reverse proxy or load balancer: the address it added. Set the number of proxies when there are more, or their addresses (`10.0.0.0/8, loopback`), and `false` when clients connect directly. A setting that trusts more hops than really exist lets a client send its own `X-Forwarded-For` and get a fresh limit with each address; `true` is refused at startup for that reason.
-- Counters are kept in each instance's memory: with several instances, a client gets the limit once per instance, and a restart clears them.
+- Counters live in Redis, shared by every instance, in a fixed window per client, route and limit; past the limit the client is blocked for the rest of the window. While Redis is unavailable each instance counts in its own memory, so limits still hold per instance (and each request waits up to 250 ms for Redis first).
 
 ---
 
@@ -346,6 +346,16 @@ Scheduled jobs (`@nestjs/schedule`) run on one instance at a time and never over
 | ------------------------ | --------------- | ---------------------------------------------------------------------------------------------- |
 | `notification-retention` | 03:00 UTC daily | Deletes notifications older than 90 days, 1,000 per statement; their read state goes with them |
 | `outbox-housekeeping`    | 03:00 UTC daily | Deletes outbox inbox entries older than 30 days and dead letters older than 14 days            |
+
+A `super-admin` can inspect and requeue dead letters:
+
+| Endpoint                                          | Method | Description                                                                |
+| ------------------------------------------------- | ------ | -------------------------------------------------------------------------- |
+| `/api/v1/outbox/dead-letters?topic=&page=&limit=` | GET    | Dead letters, newest first (`limit` up to 100, default 10)                 |
+| `/api/v1/outbox/dead-letters/:id`                 | GET    | One dead letter: payload (ids only), attempts, last error, history, reason |
+| `/api/v1/outbox/dead-letters/:id/requeue`         | POST   | Moves it back to the outbox with a fresh retry budget: `{ "requeued": 1 }` |
+
+A requeued message keeps its id, so a consumer that already processed it skips it.
 
 ---
 
@@ -386,6 +396,8 @@ Two public probes ([`@nestjs/terminus`](https://docs.nestjs.com/reliability/term
 The body lists only each check's status (`{ "status": "ok", "checks": { "database": "up", "cache": "up" } }`); failure details go to the server log. On `SIGTERM` both answer `503` for 3 seconds before the app closes, so a load balancer stops sending traffic first. HTTP keep-alive lasts 65 seconds, longer than a load balancer's idle timeout.
 
 Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the reset-code attempt counter. It is optional for everything else: while it is down, cached requests read from the database (about 1 second slower, since each cache call waits 250 ms for Redis), `/ready` reports `degraded`, and the client reconnects in the background.
+
+With several instances, Redis also carries Socket.io traffic between them ([`@socket.io/redis-adapter`](https://docs.nestjs.com/websockets/adapter)): a notification or a forced disconnect (log-out, password change, deactivation) reaches the user's sockets on every instance. While Redis is down each instance still serves and disconnects its own sockets. Clients connect with `transports: ['websocket']`, or the load balancer needs sticky sessions.
 
 ---
 
@@ -459,4 +471,4 @@ Never point the e2e tests at a shared or production database: they apply the mig
 
 ## Postman
 
-`Multi-Tenant API postgreSQL.postman_collection.json` covers every route. Its environment needs `MainHost` (for example `http://localhost:8000`); Log-In stores `JWT` and `REFRESH_TOKEN` in it. Record ids are collection variables: Create Company sets `{{companyId}}`, Create User and Create User In Company set `{{userId}}`, and Create Notification and Send Notification set `{{notificationId}}`, which the requests on a single record then use. The `language` collection variable (`en` by default, or `ar`) is sent as `Accept-Language` on every request.
+`Multi-Tenant API postgreSQL.postman_collection.json` covers every route. Its environment needs `MainHost` (for example `http://localhost:8000`); Log-In stores `JWT` and `REFRESH_TOKEN` in it. Record ids are collection variables: Create Company sets `{{companyId}}`, Create User and Create User In Company set `{{userId}}`, Create Notification and Send Notification set `{{notificationId}}`, and Get Dead Letters sets `{{deadLetterId}}` from the first dead letter, which the requests on a single record then use. The `language` collection variable (`en` by default, or `ar`) is sent as `Accept-Language` on every request.

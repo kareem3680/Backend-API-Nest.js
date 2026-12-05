@@ -1823,6 +1823,150 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Outbox (Super Admin)",
+      "item": [
+        {
+          "name": "Get Dead Letters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json().data?.[0];",
+                  "if (first) {",
+                  "  pm.collectionVariables.set(\"deadLetterId\", first.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters"
+              ],
+              "query": [
+                {
+                  "key": "topic",
+                  "value": "user.created",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Single Dead Letter",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters/{{deadLetterId}}",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters",
+                "{{deadLetterId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Requeue Dead Letter",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters/{{deadLetterId}}/requeue",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters",
+                "{{deadLetterId}}",
+                "requeue"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "event": [
@@ -1848,6 +1992,10 @@
     },
     {
       "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "deadLetterId",
       "value": ""
     },
     {
