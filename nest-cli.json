@@ -4,7 +4,7 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": true,
-    "assets": ["shared/email/templates/**/*"],
+    "assets": ["shared/email/templates/**/*", "i18n/**/*.json"],
     "watchAssets": true
   }
 }

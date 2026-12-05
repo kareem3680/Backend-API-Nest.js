@@ -4,6 +4,7 @@ import {
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { Outbox } from '@nestjs/outbox';
@@ -15,12 +16,12 @@ import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { matchesSha256Hex } from '../../../common/utils/token-hash.util.js';
 import { RESET_CODE_TTL_MS, resetAttemptsKey } from './password.constants.js';
+import { supportedLocaleOr } from '../../../i18n/i18n.constants.js';
 import { resetCodeRequestedMessage } from './consumers/reset-code-email.consumer.js';
 
 const RESEND_COOLDOWN_MS = 2 * 60 * 1000;
 const MAX_REQUESTS_PER_HOUR = 5;
 const MAX_VERIFY_ATTEMPTS = 5;
-const INVALID_CODE_MESSAGE = 'Invalid or expired reset code';
 
 @Injectable()
 export class PasswordService {
@@ -36,29 +37,29 @@ export class PasswordService {
     private passwordHasher: PasswordHasher,
   ) {}
 
-  async sendResetCode(email: string): Promise<void> {
+  async sendResetCode(email: string, locale?: string): Promise<void> {
     const user = await this.userRepository.findOne({ where: { email } });
     if (!user) {
       return;
     }
 
-    await this.requestResetCode(user, false);
+    await this.requestResetCode(user, false, locale);
   }
 
-  async resendResetCode(email: string): Promise<void> {
+  async resendResetCode(email: string, locale?: string): Promise<void> {
     const user = await this.userRepository.findOne({ where: { email } });
     if (!user || !user.passwordResetCode) {
       return;
     }
 
-    await this.requestResetCode(user, true);
+    await this.requestResetCode(user, true, locale);
   }
 
   async verifyResetCode(email: string, code: string): Promise<void> {
     const user = await this.userRepository.findOne({ where: { email } });
 
     if (!user || !user.passwordResetCode || this.isResetCodeExpired(user)) {
-      throw new UnauthorizedException(INVALID_CODE_MESSAGE);
+      throw new UnauthorizedException(t('errors.password.invalidCode'));
     }
 
     const attemptsKey = resetAttemptsKey(user.id);
@@ -81,7 +82,7 @@ export class PasswordService {
           userId: user.id,
         });
       }
-      throw new UnauthorizedException(INVALID_CODE_MESSAGE);
+      throw new UnauthorizedException(t('errors.password.invalidCode'));
     }
 
     user.passwordResetCodeVerified = true;
@@ -97,7 +98,7 @@ export class PasswordService {
     confirmNewPassword: string,
   ): Promise<IssuedTokens> {
     if (newPassword !== confirmNewPassword) {
-      throw new BadRequestException('Passwords do not match');
+      throw new BadRequestException(t('errors.password.mismatch'));
     }
 
     const user = await this.userRepository.findOne({ where: { email } });
@@ -106,7 +107,7 @@ export class PasswordService {
       !user.passwordResetCodeVerified ||
       this.isResetCodeExpired(user)
     ) {
-      throw new BadRequestException('Reset code is not verified');
+      throw new BadRequestException(t('errors.password.notVerified'));
     }
 
     user.password = await this.passwordHasher.hash(newPassword);
@@ -133,7 +134,7 @@ export class PasswordService {
     refreshToken: string;
   }> {
     if (newPassword !== newPasswordConfirm) {
-      throw new BadRequestException('New passwords do not match');
+      throw new BadRequestException(t('errors.password.newMismatch'));
     }
 
     const user = await this.userRepository.findOne({
@@ -151,7 +152,7 @@ export class PasswordService {
     });
 
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException(t('errors.password.userNotFound'));
     }
 
     const isMatch = await this.authService.verifyPassword(
@@ -159,7 +160,7 @@ export class PasswordService {
       currentPassword,
     );
     if (!isMatch) {
-      throw new UnauthorizedException('Current password is invalid');
+      throw new UnauthorizedException(t('errors.password.currentInvalid'));
     }
 
     user.password = await this.passwordHasher.hash(newPassword);
@@ -184,7 +185,11 @@ export class PasswordService {
   }
 
   // The email goes out from the outbox, so known and unknown addresses answer equally fast.
-  private async requestResetCode(user: User, resent: boolean): Promise<void> {
+  private async requestResetCode(
+    user: User,
+    resent: boolean,
+    locale: string | undefined,
+  ): Promise<void> {
     const queued = await this.userRepository.manager.transaction(
       async (manager) => {
         // Locked, so concurrent requests see each other's throttle state.
@@ -217,7 +222,11 @@ export class PasswordService {
         );
         await this.outbox.add(
           manager,
-          resetCodeRequestedMessage({ userId: user.id, resent }),
+          resetCodeRequestedMessage({
+            userId: user.id,
+            resent,
+            locale: supportedLocaleOr(locale),
+          }),
         );
         return true;
       },

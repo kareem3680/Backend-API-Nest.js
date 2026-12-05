@@ -9,6 +9,7 @@ import {
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { UsersService, UserManagementRequester } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -79,7 +80,7 @@ export class UsersController {
     @Req() req: Request,
   ): Promise<{ message: string }> {
     await this.usersService.deactivateUser(id, this.toRequester(req));
-    return { message: 'User deactivated successfully' };
+    return { message: t('messages.user.deactivated') };
   }
 
   @Patch('activate/:id')
@@ -88,7 +89,7 @@ export class UsersController {
     @Req() req: Request,
   ): Promise<{ message: string }> {
     await this.usersService.activateUser(id, this.toRequester(req));
-    return { message: 'User activated successfully' };
+    return { message: t('messages.user.activated') };
   }
 
   private toRequester(req: Request): UserManagementRequester {

@@ -10,6 +10,7 @@ import {
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { CompaniesService } from './companies.service.js';
 import { CreateCompanyDto } from './dto/create-company.dto.js';
 import { UpdateCompanyDto } from './dto/update-company.dto.js';
@@ -67,7 +68,7 @@ export class CompaniesController {
     await this.companiesService.deleteCompany(id);
     return {
       status: 'success',
-      message: 'Company and all associated data deleted successfully',
+      message: t('messages.company.deleted'),
     };
   }
 
@@ -79,7 +80,7 @@ export class CompaniesController {
     await this.companiesService.deactivateCompany(id, req.user!.id);
     return {
       status: 'success',
-      message: 'Company deactivated successfully',
+      message: t('messages.company.deactivated'),
     };
   }
 
@@ -91,7 +92,7 @@ export class CompaniesController {
     await this.companiesService.activateCompany(id, req.user!.id);
     return {
       status: 'success',
-      message: 'Company activated successfully',
+      message: t('messages.company.activated'),
     };
   }
 

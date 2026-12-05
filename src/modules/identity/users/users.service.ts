@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere, EntityManager } from 'typeorm';
 import { Outbox } from '@nestjs/outbox';
@@ -63,7 +64,7 @@ export class UsersService {
 
     if (password !== passwordConfirmation) {
       throw new BadRequestException(
-        'Password confirmation does not match password',
+        t('errors.user.passwordConfirmationMismatch'),
       );
     }
 
@@ -75,7 +76,7 @@ export class UsersService {
         role,
       ))
     ) {
-      throw new ForbiddenException('Only super admin can create admin user');
+      throw new ForbiddenException(t('errors.user.onlySuperAdminCreatesAdmin'));
     }
 
     let companyIdToUse: string | null = null;
@@ -86,15 +87,13 @@ export class UsersService {
         companyIdToUse = null;
       } else {
         if (!bodyCompanyId) {
-          throw new BadRequestException(
-            'Company ID is required for global roles',
-          );
+          throw new BadRequestException(t('errors.user.companyIdRequired'));
         }
         companyIdToUse = bodyCompanyId;
       }
     } else {
       if (!requesterCompanyId) {
-        throw new BadRequestException('Company context is required');
+        throw new BadRequestException(t('errors.user.companyContextRequired'));
       }
       companyIdToUse = requesterCompanyId;
     }
@@ -104,17 +103,17 @@ export class UsersService {
         where: { id: companyIdToUse },
       });
       if (!company) {
-        throw new NotFoundException('Company not found');
+        throw new NotFoundException(t('errors.company.notFound'));
       }
     }
 
     if (!rest.email) {
-      throw new BadRequestException('Email is required');
+      throw new BadRequestException(t('errors.user.emailRequired'));
     }
 
     const existingEmail = await this.usersRepository.findByEmail(rest.email);
     if (existingEmail) {
-      throw new BadRequestException('Email already exists');
+      throw new BadRequestException(t('errors.user.emailExists'));
     }
 
     const userData: Partial<User> = {
@@ -131,7 +130,7 @@ export class UsersService {
       .catch((error: unknown) => {
         // A concurrent request can take the email between the check above and the insert.
         if (this.usersRepository.violatedUniqueProperty(error) === 'email') {
-          throw new BadRequestException('Email already exists');
+          throw new BadRequestException(t('errors.user.emailExists'));
         }
         throw error;
       });
@@ -184,7 +183,7 @@ export class UsersService {
     requester: UserManagementRequester,
   ): Promise<UserResponseDto> {
     if (!updateUserDto.role) {
-      throw new BadRequestException('Role is required');
+      throw new BadRequestException(t('errors.user.roleRequired'));
     }
 
     if (
@@ -195,9 +194,7 @@ export class UsersService {
         updateUserDto.role,
       ))
     ) {
-      throw new ForbiddenException(
-        'Only super admin can assign the admin role',
-      );
+      throw new ForbiddenException(t('errors.user.onlySuperAdminAssignsAdmin'));
     }
 
     const user = await this.findManageableUser(id, requester);
@@ -247,7 +244,7 @@ export class UsersService {
       user = await this.usersRepository.findOne(id);
     } else {
       if (!requesterCompanyId) {
-        throw new ForbiddenException('Company context is missing');
+        throw new ForbiddenException(t('errors.user.companyContextMissing'));
       }
       const whereCondition: FindOptionsWhere<User> = {
         id,
@@ -257,7 +254,7 @@ export class UsersService {
     }
 
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException(t('errors.user.notFound'));
     }
 
     return user;
@@ -283,8 +280,8 @@ export class UsersService {
     ) {
       throw new ForbiddenException(
         user.id === requester.id
-          ? 'You cannot change your own account from the admin dashboard'
-          : 'Only super admin can manage admin accounts',
+          ? t('errors.user.cannotChangeOwnAccount')
+          : t('errors.user.onlySuperAdminManagesAdmins'),
       );
     }
 

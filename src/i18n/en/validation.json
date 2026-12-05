@@ -1,0 +1,4 @@
+{
+  "passwordStrength": "Password must contain at least one letter and one number",
+  "resetCodeFormat": "resetCode must be a 6-digit code"
+}

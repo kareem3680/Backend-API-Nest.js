@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
@@ -18,23 +19,27 @@ import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
-const CREATE_DUPLICATE_MESSAGES: Record<
+const COMPANY_TAKEN_MESSAGES: Record<
   string,
   (dto: CreateCompanyDto) => string
 > = {
-  name: (dto) => `Company with name "${dto.name}" already exists`,
-  email: (dto) => `Company with email "${dto.email}" already exists`,
+  name: (dto) => t('errors.company.nameTaken', { args: { value: dto.name } }),
+  email: (dto) =>
+    t('errors.company.emailTaken', { args: { value: dto.email } }),
   commercialRegisterNumber: (dto) =>
-    `Company with commercial register number "${dto.commercialRegisterNumber}" already exists`,
+    t('errors.company.commercialRegisterNumberTaken', {
+      args: { value: dto.commercialRegisterNumber },
+    }),
   taxNumber: (dto) =>
-    `Company with tax number "${dto.taxNumber}" already exists`,
+    t('errors.company.taxNumberTaken', { args: { value: dto.taxNumber } }),
 };
 
-const UPDATE_DUPLICATE_MESSAGES: Record<string, string> = {
-  name: 'Company name already exists',
-  email: 'Email already exists',
-  commercialRegisterNumber: 'Commercial register number already exists',
-  taxNumber: 'Tax number already exists',
+const UPDATE_DUPLICATE_MESSAGES: Record<string, () => string> = {
+  name: () => t('errors.company.nameExists'),
+  email: () => t('errors.company.emailExists'),
+  commercialRegisterNumber: () =>
+    t('errors.company.commercialRegisterNumberExists'),
+  taxNumber: () => t('errors.company.taxNumberExists'),
 };
 
 @Injectable()
@@ -59,7 +64,7 @@ export class CompaniesService {
     );
     if (existingName) {
       throw new BadRequestException(
-        `Company with name "${createCompanyDto.name}" already exists`,
+        COMPANY_TAKEN_MESSAGES.name(createCompanyDto),
       );
     }
 
@@ -68,7 +73,7 @@ export class CompaniesService {
     );
     if (existingEmail) {
       throw new BadRequestException(
-        `Company with email "${createCompanyDto.email}" already exists`,
+        COMPANY_TAKEN_MESSAGES.email(createCompanyDto),
       );
     }
 
@@ -78,7 +83,7 @@ export class CompaniesService {
       );
     if (existingCommercial) {
       throw new BadRequestException(
-        `Company with commercial register number "${createCompanyDto.commercialRegisterNumber}" already exists`,
+        COMPANY_TAKEN_MESSAGES.commercialRegisterNumber(createCompanyDto),
       );
     }
 
@@ -87,7 +92,7 @@ export class CompaniesService {
     );
     if (existingTax) {
       throw new BadRequestException(
-        `Company with tax number "${createCompanyDto.taxNumber}" already exists`,
+        COMPANY_TAKEN_MESSAGES.taxNumber(createCompanyDto),
       );
     }
 
@@ -95,7 +100,7 @@ export class CompaniesService {
       .create({ ...createCompanyDto, createdBy: userId })
       .catch((error: unknown) => {
         const message =
-          CREATE_DUPLICATE_MESSAGES[
+          COMPANY_TAKEN_MESSAGES[
             this.companiesRepository.violatedUniqueProperty(error) ?? ''
           ];
         throw message
@@ -119,7 +124,7 @@ export class CompaniesService {
   async getCompanyById(id: string): Promise<CompanyResponseDto> {
     const company = await this.companiesRepository.findOne(id);
     if (!company) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     this.logger.info('Fetched company', { id });
@@ -136,7 +141,7 @@ export class CompaniesService {
   ): Promise<CompanyResponseDto> {
     const company = await this.companiesRepository.findOne(id);
     if (!company) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     if (updateCompanyDto.name && updateCompanyDto.name !== company.name) {
@@ -144,7 +149,7 @@ export class CompaniesService {
         updateCompanyDto.name,
       );
       if (existing && existing.id !== id) {
-        throw new BadRequestException('Company name already exists');
+        throw new BadRequestException(t('errors.company.nameExists'));
       }
     }
 
@@ -153,7 +158,7 @@ export class CompaniesService {
         updateCompanyDto.email,
       );
       if (existing && existing.id !== id) {
-        throw new BadRequestException('Email already exists');
+        throw new BadRequestException(t('errors.company.emailExists'));
       }
     }
 
@@ -168,7 +173,7 @@ export class CompaniesService {
         );
       if (existing && existing.id !== id) {
         throw new BadRequestException(
-          'Commercial register number already exists',
+          t('errors.company.commercialRegisterNumberExists'),
         );
       }
     }
@@ -181,7 +186,7 @@ export class CompaniesService {
         updateCompanyDto.taxNumber,
       );
       if (existing && existing.id !== id) {
-        throw new BadRequestException('Tax number already exists');
+        throw new BadRequestException(t('errors.company.taxNumberExists'));
       }
     }
 
@@ -193,11 +198,11 @@ export class CompaniesService {
           UPDATE_DUPLICATE_MESSAGES[
             this.companiesRepository.violatedUniqueProperty(error) ?? ''
           ];
-        throw message ? new BadRequestException(message) : error;
+        throw message ? new BadRequestException(message()) : error;
       });
 
     if (!updatedCompany) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     this.logger.info('Company updated', { id });
@@ -211,7 +216,7 @@ export class CompaniesService {
     const deletedUserIds =
       await this.companiesRepository.deleteWithDependents(id);
     if (!deletedUserIds) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     deletedUserIds.forEach((userId) =>
@@ -224,11 +229,11 @@ export class CompaniesService {
   async deactivateCompany(id: string, userId: string): Promise<void> {
     const company = await this.companiesRepository.findOne(id);
     if (!company) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     if (!company.active) {
-      throw new BadRequestException('Company already inactive');
+      throw new BadRequestException(t('errors.company.alreadyInactive'));
     }
 
     await this.companiesRepository.update(id, {
@@ -252,11 +257,11 @@ export class CompaniesService {
   async activateCompany(id: string, userId: string): Promise<void> {
     const company = await this.companiesRepository.findOne(id);
     if (!company) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     if (company.active) {
-      throw new BadRequestException('Company already active');
+      throw new BadRequestException(t('errors.company.alreadyActive'));
     }
 
     await this.companiesRepository.update(id, {
@@ -274,7 +279,7 @@ export class CompaniesService {
   ): Promise<PaginatedResponseDto<UserResponseDto>> {
     const company = await this.companiesRepository.findOne(companyId);
     if (!company) {
-      throw new NotFoundException('Company not found');
+      throw new NotFoundException(t('errors.company.notFound'));
     }
 
     return this.usersRepository.findAndPaginateUsersByCompany(query, companyId);

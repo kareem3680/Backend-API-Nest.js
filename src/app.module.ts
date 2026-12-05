@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -5,8 +6,14 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
+import {
+  AcceptLanguageLocaleResolver,
+  I18nModule,
+  JsonI18nLoader,
+} from '@nestjs/i18n';
 import { jwtConfig } from './config/jwt.config.js';
 import { observeOptions } from './config/observe.config.js';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/i18n.constants.js';
 import { HttpThrottlerGuard } from './common/guards/http-throttler.guard.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
@@ -54,6 +61,13 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       },
     }),
     AuthorizationModule.forRoot(),
+    // Accept-Language only: the locale is never stored per user.
+    I18nModule.forRoot({
+      defaultLocale: DEFAULT_LOCALE,
+      supportedLocales: [...SUPPORTED_LOCALES],
+      loader: new JsonI18nLoader({ path: join(import.meta.dirname, 'i18n') }),
+      resolvers: [new AcceptLanguageLocaleResolver()],
+    }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],

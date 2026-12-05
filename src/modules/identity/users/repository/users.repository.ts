@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
 import { User } from '../../entities/user.entity.js';
@@ -31,9 +32,7 @@ export class UsersRepository extends BaseRepository<User> {
           lock: { mode: 'pessimistic_write' },
         });
         if (!company?.active) {
-          throw new BadRequestException(
-            'Company is suspended or does not exist',
-          );
+          throw new BadRequestException(t('errors.user.companyUnavailable'));
         }
 
         const result = await manager

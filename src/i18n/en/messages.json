@@ -1,0 +1,21 @@
+{
+  "auth": {
+    "loggedOut": "Logged out successfully"
+  },
+  "company": {
+    "deleted": "Company and all associated data deleted successfully",
+    "deactivated": "Company deactivated successfully",
+    "activated": "Company activated successfully"
+  },
+  "password": {
+    "resetCodeSent": "Reset code sent to your email",
+    "resetCodeResent": "Reset code resent successfully",
+    "resetCodeVerified": "Reset code verified successfully",
+    "reset": "Password has been reset successfully",
+    "updated": "Password updated successfully"
+  },
+  "user": {
+    "deactivated": "User deactivated successfully",
+    "activated": "User activated successfully"
+  }
+}

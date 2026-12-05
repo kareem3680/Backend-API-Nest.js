@@ -1,6 +1,7 @@
 import { ObjectLiteral, SelectQueryBuilder, Brackets } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { BadRequestException } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import {
   ApiFeaturesOptions,
   FilterOperator,
@@ -156,7 +157,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
       !column.isSelect ||
       ApiFeatures.NON_QUERYABLE_FIELDS.has(column.propertyName)
     ) {
-      throw new BadRequestException(`Invalid field: ${field}`);
+      throw new BadRequestException(
+        t('errors.query.invalidField', { args: { field } }),
+      );
     }
 
     return column;
@@ -302,7 +305,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
         }
         break;
       default:
-        throw new BadRequestException(`Invalid operator: ${operator}`);
+        throw new BadRequestException(
+          t('errors.query.invalidOperator', { args: { operator } }),
+        );
     }
   }
 
@@ -394,7 +399,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
       this.queryString.populate.forEach((relation) => {
         const name = relation.trim();
         if (!relations.some((r) => r.propertyName === name)) {
-          throw new BadRequestException(`Invalid relation: ${relation}`);
+          throw new BadRequestException(
+            t('errors.query.invalidRelation', { args: { relation } }),
+          );
         }
         this.queryBuilder.leftJoinAndSelect(
           `${this.entityAlias}.${name}`,

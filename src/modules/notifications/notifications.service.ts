@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
 import type { EntityManager } from 'typeorm';
@@ -143,9 +144,7 @@ export class NotificationsService {
     );
 
     if (!notification) {
-      throw new NotFoundException(
-        "Notification not found or you don't have permission",
-      );
+      throw new NotFoundException(t('errors.notification.notFound'));
     }
 
     await this.notificationCache.invalidateUsers([recipient.userId]);

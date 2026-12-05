@@ -1,4 +1,5 @@
 import { Controller, Post, Put, Body, Patch, Req } from '@nestjs/common';
+import { CurrentLocale, t } from '@nestjs/i18n';
 import { Throttle } from '@nestjs/throttler';
 import { PasswordService } from './password.service.js';
 import { SendResetCodeDto } from './dto/send-reset-code.dto.js';
@@ -18,11 +19,12 @@ export class PasswordController {
   @Post('send-reset-code')
   async sendResetCode(
     @Body() sendResetCodeDto: SendResetCodeDto,
+    @CurrentLocale() locale: string,
   ): Promise<{ status: string; message: string }> {
-    await this.passwordService.sendResetCode(sendResetCodeDto.email);
+    await this.passwordService.sendResetCode(sendResetCodeDto.email, locale);
     return {
       status: 'success',
-      message: 'Reset code sent to your email',
+      message: t('messages.password.resetCodeSent'),
     };
   }
 
@@ -30,11 +32,12 @@ export class PasswordController {
   @Post('resend-reset-code')
   async resendResetCode(
     @Body() sendResetCodeDto: SendResetCodeDto,
+    @CurrentLocale() locale: string,
   ): Promise<{ status: string; message: string }> {
-    await this.passwordService.resendResetCode(sendResetCodeDto.email);
+    await this.passwordService.resendResetCode(sendResetCodeDto.email, locale);
     return {
       status: 'success',
-      message: 'Reset code resent successfully',
+      message: t('messages.password.resetCodeResent'),
     };
   }
 
@@ -49,7 +52,7 @@ export class PasswordController {
     );
     return {
       status: 'success',
-      message: 'Reset code verified successfully',
+      message: t('messages.password.resetCodeVerified'),
     };
   }
 
@@ -69,7 +72,7 @@ export class PasswordController {
       );
     return {
       status: 'success',
-      message: 'Password has been reset successfully',
+      message: t('messages.password.reset'),
       accessToken,
       refreshToken,
     };
@@ -100,7 +103,7 @@ export class UpdatePasswordController {
     );
     return {
       status: 'success',
-      message: 'Password updated successfully',
+      message: t('messages.password.updated'),
       data: result.user,
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,

@@ -14,12 +14,18 @@ import { CacheService } from '../../../../shared/cache/cache.service.js';
 import { LoggerService } from '../../../../common/utils/logger.util.js';
 import { sha256Hex } from '../../../../common/utils/token-hash.util.js';
 import { RESET_CODE_TTL_MS, resetAttemptsKey } from '../password.constants.js';
+import {
+  supportedLocaleOr,
+  type SupportedLocale,
+} from '../../../../i18n/i18n.constants.js';
 
 export const RESET_CODE_REQUESTED = 'password.reset-code-requested';
 
 export interface ResetCodeRequestedPayload {
   userId: string;
   resent: boolean;
+  /** The request's language; messages queued before it was added have none. */
+  locale?: SupportedLocale;
 }
 
 export const resetCodeRequestedMessage = (
@@ -45,7 +51,7 @@ export class ResetCodeEmailConsumer {
   // new code and replaces the previous one, so a retry can't leave a code the user never got.
   @OnOutboxMessage(RESET_CODE_REQUESTED, { consumer: 'reset-code-email' })
   async send(
-    { userId, resent }: ResetCodeRequestedPayload,
+    { userId, resent, locale }: ResetCodeRequestedPayload,
     { message, signal }: OutboxHandlerContext,
   ): Promise<void> {
     if (Date.now() - message.createdAt > RESET_CODE_TTL_MS) {
@@ -80,6 +86,7 @@ export class ResetCodeEmailConsumer {
         minutes: RESET_CODE_TTL_MS / 60_000,
         resent,
       },
+      locale: supportedLocaleOr(locale),
       signal,
     });
 

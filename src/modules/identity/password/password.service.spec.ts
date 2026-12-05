@@ -109,11 +109,11 @@ describe('PasswordService reset flow', () => {
     const user = buildUser('a@example.com');
     users.set(user.email!, user);
 
-    await service.sendResetCode('a@example.com');
+    await service.sendResetCode('a@example.com', 'ar');
 
     expect(outbox.add).toHaveBeenCalledWith(expect.anything(), {
       topic: RESET_CODE_REQUESTED,
-      payload: { userId: user.id, resent: false },
+      payload: { userId: user.id, resent: false, locale: 'ar' },
       key: `password-reset:${user.id}`,
     });
     expect(outbox.notify).toHaveBeenCalled();
@@ -129,11 +129,13 @@ describe('PasswordService reset flow', () => {
     });
     users.set(user.email!, user);
 
-    await service.resendResetCode('a@example.com');
+    await service.resendResetCode('a@example.com', 'fr-FR');
 
     expect(outbox.add).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ payload: { userId: user.id, resent: true } }),
+      expect.objectContaining({
+        payload: { userId: user.id, resent: true, locale: 'en' },
+      }),
     );
   });
 

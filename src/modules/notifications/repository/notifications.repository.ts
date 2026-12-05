@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Notification } from '../entities/notification.entity.js';
@@ -78,7 +79,7 @@ export class NotificationsRepository extends BaseRepository<Notification> {
     } else if (status === 'unread') {
       queryBuilder.andWhere(`NOT ${READ_BY_RECIPIENT}`);
     } else if (status !== undefined) {
-      throw new BadRequestException('status must be "read" or "unread"');
+      throw new BadRequestException(t('errors.notification.invalidStatus'));
     }
 
     const result = await this.paginateWithFiltersAndDto(

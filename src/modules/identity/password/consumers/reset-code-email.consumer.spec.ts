@@ -73,6 +73,20 @@ describe('ResetCodeEmailConsumer', () => {
     expect(hashes).toEqual(codes.map((code) => sha256Hex(code)));
   });
 
+  it('sends in the request language, and in English for older messages', async () => {
+    await consumer.send(
+      { userId: 'u1', resent: false, locale: 'ar' },
+      contextAt(Date.now()),
+    );
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
+
+    expect(
+      emailSender.send.mock.calls.map(
+        ([, , options]) => (options as { locale: string }).locale,
+      ),
+    ).toEqual(['ar', 'en']);
+  });
+
   it('drops a request older than a code lives', async () => {
     await consumer.send(
       { userId: 'u1', resent: false },

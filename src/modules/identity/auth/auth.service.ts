@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { plainToInstance } from 'class-transformer';
 import {
   AuthenticationError,
@@ -89,7 +90,7 @@ export class AuthService {
     );
 
     if (!validatedUser) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException(t('errors.auth.invalidCredentials'));
     }
 
     if (loginDto.fcmToken) {
@@ -102,7 +103,7 @@ export class AuthService {
     const user = await this.usersRepository.findOne(validatedUser.id);
 
     if (!user) {
-      throw new UnauthorizedException('User not found');
+      throw new UnauthorizedException(t('errors.auth.userNotFound'));
     }
 
     const tokens = await this.issueTokens(user);
@@ -151,7 +152,7 @@ export class AuthService {
 
     this.logger.info('User logged out successfully', { userId });
 
-    return { message: 'Logged out successfully' };
+    return { message: t('messages.auth.loggedOut') };
   }
 
   private async storePasswordHash(
