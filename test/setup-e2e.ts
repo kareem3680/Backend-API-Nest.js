@@ -8,7 +8,7 @@ Object.assign(process.env, {
   JWT_ACCESS_EXPIRE: '15m',
   JWT_REFRESH_EXPIRE: '30d',
   ALLOWED_ORIGINS: 'http://localhost',
-  BREVO_API_KEY: '',
+  MAIL_TRANSPORT: 'log',
   FIREBASE_PROJECT_ID: '',
   FIREBASE_CLIENT_EMAIL: '',
   FIREBASE_PRIVATE_KEY: '',

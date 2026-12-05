@@ -7,6 +7,7 @@ import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UserManagementPolicy } from './policies/user-management.policy.js';
 import { WelcomeEmailConsumer } from './consumers/welcome-email.consumer.js';
+import { WelcomeMail } from './mails/welcome.mail.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([User, Company])],
@@ -16,6 +17,7 @@ import { WelcomeEmailConsumer } from './consumers/welcome-email.consumer.js';
     UsersRepository,
     UserManagementPolicy,
     WelcomeEmailConsumer,
+    WelcomeMail,
   ],
   exports: [UsersService, UsersRepository],
 })

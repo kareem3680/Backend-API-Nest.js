@@ -1,17 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import {
   NewOutboxMessage,
-  NonRetryableMessageError,
   OnOutboxMessage,
   type OutboxHandlerContext,
 } from '@nestjs/outbox';
 import { UsersRepository } from '../repository/users.repository.js';
-import {
-  EmailRejectedError,
-  EmailService,
-} from '../../../../shared/email/email.service.js';
+import { EmailSender } from '../../../../shared/email/email-sender.service.js';
 import { LoggerService } from '../../../../common/utils/logger.util.js';
-import { AppMetrics } from '../../../../shared/observability/app-metrics.service.js';
+import { WelcomeMail } from '../mails/welcome.mail.js';
 
 export const USER_CREATED = 'user.created';
 
@@ -32,39 +28,28 @@ export class WelcomeEmailConsumer {
 
   constructor(
     private readonly usersRepository: UsersRepository,
-    private readonly emailService: EmailService,
-    private readonly metrics: AppMetrics,
+    private readonly emailSender: EmailSender,
   ) {}
 
   // The address is read from the database, so the outbox row holds no personal data.
   @OnOutboxMessage(USER_CREATED, { consumer: 'welcome-email' })
   async send(
     { userId }: UserCreatedPayload,
-    { signal }: OutboxHandlerContext,
+    { message, signal }: OutboxHandlerContext,
   ): Promise<void> {
     const user = await this.usersRepository.findOne(userId);
     if (!user?.email) {
       return;
     }
 
-    try {
-      await this.emailService.sendEmail({
-        email: user.email,
-        subject: 'Welcome to Backend API!',
-        message:
-          'Your account has been successfully created!\nThank you for joining us.',
-        signal,
-      });
-    } catch (error) {
-      const rejected = error instanceof EmailRejectedError;
-      this.metrics.welcomeEmail(rejected ? 'rejected' : 'failed');
-      if (rejected) {
-        throw new NonRetryableMessageError(error.message, { cause: error });
-      }
-      throw error;
-    }
+    await this.emailSender.send('welcome', WelcomeMail, {
+      to: user.email,
+      data: { name: user.name },
+      signal,
+      // A redelivery after a lost acknowledgement keeps the same Message-ID.
+      idempotencyKey: message.id,
+    });
 
-    this.metrics.welcomeEmail('sent');
     this.logger.info('Welcome email sent', { userId });
   }
 }

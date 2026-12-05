@@ -6,20 +6,17 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
-import { Repository } from 'typeorm';
-import { randomInt } from 'crypto';
+import { Outbox } from '@nestjs/outbox';
+import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities/user.entity.js';
 import { AuthService, IssuedTokens } from '../auth/auth.service.js';
-import { EmailService } from '../../../shared/email/email.service.js';
 import { CacheService } from '../../../shared/cache/cache.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
-import {
-  matchesSha256Hex,
-  sha256Hex,
-} from '../../../common/utils/token-hash.util.js';
+import { matchesSha256Hex } from '../../../common/utils/token-hash.util.js';
+import { RESET_CODE_TTL_MS, resetAttemptsKey } from './password.constants.js';
+import { resetCodeRequestedMessage } from './consumers/reset-code-email.consumer.js';
 
-const RESET_CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 2 * 60 * 1000;
 const MAX_REQUESTS_PER_HOUR = 5;
 const MAX_VERIFY_ATTEMPTS = 5;
@@ -32,7 +29,7 @@ export class PasswordService {
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
-    private emailService: EmailService,
+    private outbox: Outbox<EntityManager>,
     private cacheService: CacheService,
     private socketGateway: SocketGateway,
     private authService: AuthService,
@@ -45,7 +42,7 @@ export class PasswordService {
       return;
     }
 
-    await this.issueResetCode(user, 'Reset your password', 'your reset code');
+    await this.requestResetCode(user, false);
   }
 
   async resendResetCode(email: string): Promise<void> {
@@ -54,11 +51,7 @@ export class PasswordService {
       return;
     }
 
-    await this.issueResetCode(
-      user,
-      'Reset your password (Resent Code)',
-      'your new reset code',
-    );
+    await this.requestResetCode(user, true);
   }
 
   async verifyResetCode(email: string, code: string): Promise<void> {
@@ -68,7 +61,7 @@ export class PasswordService {
       throw new UnauthorizedException(INVALID_CODE_MESSAGE);
     }
 
-    const attemptsKey = this.attemptsKey(user.id);
+    const attemptsKey = resetAttemptsKey(user.id);
     // Every attempt is counted before the code is compared, atomically, so concurrent guesses
     // cannot pass the limit. Fails closed: without Redis no code is checked.
     const attempt = await this.cacheService.incrementOrFail(
@@ -190,51 +183,52 @@ export class PasswordService {
     };
   }
 
-  private async issueResetCode(
-    user: User,
-    subject: string,
-    codeLabel: string,
-  ): Promise<void> {
-    const now = Date.now();
-    const recentRequests = (user.resetCodeRequests || [])
-      .map((t) => new Date(t))
-      .filter((t) => t.getTime() > now - 60 * 60 * 1000);
+  // The email goes out from the outbox, so known and unknown addresses answer equally fast.
+  private async requestResetCode(user: User, resent: boolean): Promise<void> {
+    const queued = await this.userRepository.manager.transaction(
+      async (manager) => {
+        // Locked, so concurrent requests see each other's throttle state.
+        const locked = await manager.findOne(User, {
+          where: { id: user.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) {
+          return false;
+        }
 
-    const inCooldown =
-      user.lastResetCodeSentAt !== null &&
-      now - user.lastResetCodeSentAt.getTime() < RESEND_COOLDOWN_MS;
+        const now = Date.now();
+        const recentRequests = (locked.resetCodeRequests || [])
+          .map((t) => new Date(t))
+          .filter((t) => t.getTime() > now - 60 * 60 * 1000);
+        const inCooldown =
+          locked.lastResetCodeSentAt !== null &&
+          now - locked.lastResetCodeSentAt.getTime() < RESEND_COOLDOWN_MS;
+        if (inCooldown || recentRequests.length >= MAX_REQUESTS_PER_HOUR) {
+          return false;
+        }
 
-    if (inCooldown || recentRequests.length >= MAX_REQUESTS_PER_HOUR) {
+        await manager.update(
+          User,
+          { id: user.id },
+          {
+            lastResetCodeSentAt: new Date(now),
+            resetCodeRequests: [...recentRequests, new Date(now)],
+          },
+        );
+        await this.outbox.add(
+          manager,
+          resetCodeRequestedMessage({ userId: user.id, resent }),
+        );
+        return true;
+      },
+    );
+
+    if (!queued) {
       this.logger.warn('Reset code request throttled', { userId: user.id });
       return;
     }
-
-    const resetCode = randomInt(100000, 1000000).toString();
-
-    user.passwordResetCode = sha256Hex(resetCode);
-    user.passwordResetCodeExpiresAt = new Date(now + RESET_CODE_TTL_MS);
-    user.passwordResetCodeVerified = false;
-    user.lastResetCodeSentAt = new Date(now);
-    user.resetCodeRequests = [...recentRequests, new Date(now)];
-
-    await this.userRepository.save(user);
-    await this.cacheService.deleteCounter(this.attemptsKey(user.id));
-
-    try {
-      await this.emailService.sendEmail({
-        email: user.email!,
-        subject,
-        message: `Hello ${user.name}, ${codeLabel} is ${resetCode}. It expires in 10 minutes.`,
-      });
-      this.logger.info('Reset code sent successfully', { userId: user.id });
-    } catch (error) {
-      this.clearResetCode(user);
-      await this.userRepository.save(user);
-      this.logger.error('Reset code email failed', {
-        userId: user.id,
-        error: (error as Error).message,
-      });
-    }
+    this.outbox.notify();
+    this.logger.info('Reset code requested', { userId: user.id });
   }
 
   private isResetCodeExpired(user: User): boolean {
@@ -248,9 +242,5 @@ export class PasswordService {
     user.passwordResetCode = null;
     user.passwordResetCodeExpiresAt = null;
     user.passwordResetCodeVerified = null;
-  }
-
-  private attemptsKey(userId: string): string {
-    return `password-reset:attempts:${userId}`;
   }
 }

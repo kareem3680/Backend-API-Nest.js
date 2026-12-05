@@ -13,24 +13,8 @@ import {
   createUser,
   E2eContext,
   tokensFor,
+  waitFor,
 } from './e2e-app.js';
-
-const waitFor = async <T>(
-  check: () => Promise<T | undefined>,
-  timeoutMs = 10_000,
-): Promise<T> => {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await check();
-    if (value !== undefined) {
-      return value;
-    }
-    if (Date.now() > deadline) {
-      throw new Error('Timed out waiting for the outbox');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-};
 
 describe('Outbox delivery (e2e)', () => {
   let ctx: E2eContext;
@@ -171,7 +155,7 @@ describe('Outbox delivery (e2e)', () => {
     const userId = (res.body as { data: { id: string } }).data.id;
 
     const mail = await waitFor(async () =>
-      ctx.sentEmails.find((sent) => sent.email === email),
+      Promise.resolve(ctx.mailbox.find({ to: email })),
     );
     expect(mail.subject).toBe('Welcome to Backend API!');
 

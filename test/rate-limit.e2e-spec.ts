@@ -45,7 +45,7 @@ describe('Rate limits (e2e)', () => {
       await sendCode().expect(201);
     }
     await sendCode().expect(429);
-    expect(ctx.sentEmails).toHaveLength(0);
+    expect(ctx.mailbox.mails).toHaveLength(0);
   });
 
   it('counts each client address separately', async () => {

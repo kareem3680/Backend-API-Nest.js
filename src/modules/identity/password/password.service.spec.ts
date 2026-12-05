@@ -1,13 +1,14 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
+import { Outbox } from '@nestjs/outbox';
 import { PasswordService } from './password.service.js';
 import { User } from '../entities/user.entity.js';
 import { AuthService } from '../auth/auth.service.js';
-import { EmailService } from '../../../shared/email/email.service.js';
 import { CacheService } from '../../../shared/cache/cache.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { sha256Hex } from '../../../common/utils/token-hash.util.js';
+import { RESET_CODE_REQUESTED } from './consumers/reset-code-email.consumer.js';
 
 describe('PasswordService reset flow', () => {
   let users: Map<string, User>;
@@ -16,7 +17,7 @@ describe('PasswordService reset flow', () => {
     'incrementOrFail' | 'deleteCounter',
     ReturnType<typeof vi.fn>
   >;
-  let emailService: { sendEmail: ReturnType<typeof vi.fn> };
+  let outbox: Record<'add' | 'notify', ReturnType<typeof vi.fn>>;
   let service: PasswordService;
 
   const buildUser = (email: string, overrides: Partial<User> = {}): User =>
@@ -42,9 +43,26 @@ describe('PasswordService reset flow', () => {
   beforeEach(() => {
     users = new Map();
     counters = new Map();
-    emailService = { sendEmail: vi.fn().mockResolvedValue(true) };
+    outbox = { add: vi.fn(), notify: vi.fn() };
 
+    const byId = (id: string) =>
+      [...users.values()].find((user) => user.id === id) ?? null;
+    const manager = {
+      findOne: vi.fn((_entity: unknown, { where }: { where: { id: string } }) =>
+        Promise.resolve(byId(where.id)),
+      ),
+      update: vi.fn(
+        (_entity: unknown, { id }: { id: string }, values: Partial<User>) => {
+          Object.assign(byId(id)!, values);
+          return Promise.resolve();
+        },
+      ),
+    };
     const userRepository = {
+      manager: {
+        transaction: (work: (tx: typeof manager) => Promise<unknown>) =>
+          work(manager),
+      },
       findOne: vi.fn(({ where }: { where: { email: string } }) =>
         Promise.resolve(users.get(where.email) ?? null),
       ),
@@ -69,7 +87,7 @@ describe('PasswordService reset flow', () => {
 
     service = new PasswordService(
       userRepository as unknown as Repository<User>,
-      emailService as unknown as EmailService,
+      outbox as unknown as Outbox<EntityManager>,
       cacheService as unknown as CacheService,
       { disconnectUser: vi.fn() } as unknown as SocketGateway,
       authService as unknown as AuthService,
@@ -77,25 +95,63 @@ describe('PasswordService reset flow', () => {
     );
   });
 
-  it('answers unknown emails without sending anything', async () => {
+  it('answers unknown emails without queuing anything', async () => {
     await expect(
       service.sendResetCode('nobody@example.com'),
     ).resolves.toBeUndefined();
     await expect(
       service.resendResetCode('nobody@example.com'),
     ).resolves.toBeUndefined();
-    expect(emailService.sendEmail).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
-  it('sends a 6-digit code and stores only its hash', async () => {
+  it('queues the email with no code in the message, and records the request', async () => {
     const user = buildUser('a@example.com');
     users.set(user.email!, user);
 
     await service.sendResetCode('a@example.com');
 
-    const sent = emailService.sendEmail.mock.calls[0][0] as { message: string };
-    const code = /is (\d{6})\./.exec(sent.message)![1];
-    expect(user.passwordResetCode).toBe(sha256Hex(code));
+    expect(outbox.add).toHaveBeenCalledWith(expect.anything(), {
+      topic: RESET_CODE_REQUESTED,
+      payload: { userId: user.id, resent: false },
+      key: `password-reset:${user.id}`,
+    });
+    expect(outbox.notify).toHaveBeenCalled();
+    expect(user.passwordResetCode).toBeNull();
+    expect(user.lastResetCodeSentAt).toBeInstanceOf(Date);
+    expect(user.resetCodeRequests).toHaveLength(1);
+  });
+
+  it('resends only while a code is pending', async () => {
+    const user = buildUser('a@example.com', {
+      ...pendingCode('123456'),
+      lastResetCodeSentAt: new Date(Date.now() - 5 * 60_000),
+    });
+    users.set(user.email!, user);
+
+    await service.resendResetCode('a@example.com');
+
+    expect(outbox.add).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { userId: user.id, resent: true } }),
+    );
+  });
+
+  it('queues nothing after 5 requests in an hour', async () => {
+    const start = Date.now() - 50 * 60_000;
+    users.set(
+      'a@example.com',
+      buildUser('a@example.com', {
+        resetCodeRequests: Array.from(
+          { length: 5 },
+          (_, i) => new Date(start + i * 60_000),
+        ),
+      }),
+    );
+
+    await service.sendResetCode('a@example.com');
+
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
   it('ignores a second request inside the cooldown', async () => {
@@ -106,7 +162,7 @@ describe('PasswordService reset flow', () => {
 
     await service.sendResetCode('a@example.com');
 
-    expect(emailService.sendEmail).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
   it("does not verify another user's code", async () => {

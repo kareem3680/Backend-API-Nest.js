@@ -1,0 +1,4 @@
+Hello {{ name }},
+
+Your account has been successfully created!
+Thank you for joining us.

@@ -3,6 +3,7 @@ import { TracerService } from '@nestjs/observe';
 
 export type DeliveryChannel = 'socket' | 'push';
 export type DeliveryOutcome = 'delivered' | 'failed';
+export type EmailKind = 'welcome' | 'reset-code';
 export type EmailOutcome = 'sent' | 'rejected' | 'failed';
 
 export interface OutboxSnapshot {
@@ -41,13 +42,13 @@ export class AppMetrics {
     }
   }
 
-  welcomeEmail(outcome: EmailOutcome): void {
+  emails(mail: EmailKind, outcome: EmailOutcome): void {
     this.tracer
-      .counter<'outcome'>('welcome_emails_total', {
-        description: 'Welcome email attempts by outcome',
-        labels: ['outcome'],
+      .counter<'mail' | 'outcome'>('emails_total', {
+        description: 'Email send attempts by mail and outcome',
+        labels: ['mail', 'outcome'],
       })
-      .increment({ outcome });
+      .increment({ mail, outcome });
   }
 
   notificationsDeleted(count: number): void {

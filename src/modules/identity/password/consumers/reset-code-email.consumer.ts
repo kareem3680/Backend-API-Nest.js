@@ -1,0 +1,88 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  NewOutboxMessage,
+  OnOutboxMessage,
+  type OutboxHandlerContext,
+} from '@nestjs/outbox';
+import { Repository } from 'typeorm';
+import { randomInt } from 'crypto';
+import { User } from '../../entities/user.entity.js';
+import { ResetCodeMail } from '../mails/reset-code.mail.js';
+import { EmailSender } from '../../../../shared/email/email-sender.service.js';
+import { CacheService } from '../../../../shared/cache/cache.service.js';
+import { LoggerService } from '../../../../common/utils/logger.util.js';
+import { sha256Hex } from '../../../../common/utils/token-hash.util.js';
+import { RESET_CODE_TTL_MS, resetAttemptsKey } from '../password.constants.js';
+
+export const RESET_CODE_REQUESTED = 'password.reset-code-requested';
+
+export interface ResetCodeRequestedPayload {
+  userId: string;
+  resent: boolean;
+}
+
+export const resetCodeRequestedMessage = (
+  payload: ResetCodeRequestedPayload,
+): NewOutboxMessage<ResetCodeRequestedPayload> => ({
+  topic: RESET_CODE_REQUESTED,
+  payload,
+  key: `password-reset:${payload.userId}`,
+});
+
+@Injectable()
+export class ResetCodeEmailConsumer {
+  private readonly logger = new LoggerService('forget-password');
+
+  constructor(
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+    private readonly cacheService: CacheService,
+    private readonly emailSender: EmailSender,
+  ) {}
+
+  // The code is generated here, never stored in the outbox: each delivery attempt issues a
+  // new code and replaces the previous one, so a retry can't leave a code the user never got.
+  @OnOutboxMessage(RESET_CODE_REQUESTED, { consumer: 'reset-code-email' })
+  async send(
+    { userId, resent }: ResetCodeRequestedPayload,
+    { message, signal }: OutboxHandlerContext,
+  ): Promise<void> {
+    if (Date.now() - message.createdAt > RESET_CODE_TTL_MS) {
+      this.logger.warn('Stale reset code request dropped', { userId });
+      return;
+    }
+
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      select: { id: true, name: true, email: true },
+    });
+    if (!user?.email) {
+      return;
+    }
+
+    const code = randomInt(100000, 1000000).toString();
+    await this.userRepository.update(
+      { id: userId },
+      {
+        passwordResetCode: sha256Hex(code),
+        passwordResetCodeExpiresAt: new Date(Date.now() + RESET_CODE_TTL_MS),
+        passwordResetCodeVerified: false,
+      },
+    );
+    await this.cacheService.deleteCounter(resetAttemptsKey(userId));
+
+    await this.emailSender.send('reset-code', ResetCodeMail, {
+      to: user.email,
+      data: {
+        name: user.name,
+        code,
+        minutes: RESET_CODE_TTL_MS / 60_000,
+        resent,
+      },
+      signal,
+    });
+
+    this.logger.info('Reset code sent', { userId });
+  }
+}

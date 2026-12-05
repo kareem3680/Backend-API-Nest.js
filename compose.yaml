@@ -13,7 +13,7 @@ x-app: &app
     REDIS_URL: redis://redis:6379
     JWT_SECRET: ${LOCAL_JWT_SECRET:?Set LOCAL_JWT_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
     ALLOWED_ORIGINS: ${LOCAL_ALLOWED_ORIGINS:-http://localhost:3000}
-    BREVO_API_KEY: ''
+    MAIL_TRANSPORT: log
     FIREBASE_PROJECT_ID: ''
     FIREBASE_CLIENT_EMAIL: ''
     FIREBASE_PRIVATE_KEY: ''

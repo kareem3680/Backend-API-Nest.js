@@ -4,35 +4,24 @@ import { DataSource } from 'typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
-import { EmailService } from '../src/shared/email/email.service.js';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { AuthService } from '../src/modules/identity/auth/auth.service.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import type { UserRole } from '../src/common/constants/index.js';
 
-export interface SentEmail {
-  email: string;
-  subject: string;
-  message?: string;
-}
-
 export interface E2eContext {
   app: NestExpressApplication;
   dataSource: DataSource;
-  sentEmails: SentEmail[];
+  mailbox: InMemoryMailTransport;
   url: string;
 }
 
 export async function createE2eApp(): Promise<E2eContext> {
-  const sentEmails: SentEmail[] = [];
+  const mailbox = new InMemoryMailTransport();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(EmailService)
-    .useValue({
-      sendEmail: (options: SentEmail) => {
-        sentEmails.push(options);
-        return Promise.resolve(true);
-      },
-    })
+    .overrideProvider(MailTransport)
+    .useValue(mailbox)
     .overrideProvider(PasswordHasher)
     .useValue(new PasswordHasher({ logN: 10 }))
     .compile();
@@ -44,7 +33,7 @@ export async function createE2eApp(): Promise<E2eContext> {
   return {
     app,
     dataSource: app.get(DataSource),
-    sentEmails,
+    mailbox,
     url: await app.getUrl(),
   };
 }
@@ -99,3 +88,20 @@ export async function tokensFor(
 ): Promise<{ accessToken: string; refreshToken: string }> {
   return ctx.app.get(AuthService).issueTokens(user);
 }
+
+export const waitFor = async <T>(
+  check: () => Promise<T | undefined>,
+  timeoutMs = 10_000,
+): Promise<T> => {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error('Timed out waiting');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};

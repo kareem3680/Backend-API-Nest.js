@@ -12,6 +12,7 @@ import {
   createUser,
   E2eContext,
   tokensFor,
+  waitFor,
 } from './e2e-app.js';
 
 type Tokens = { accessToken: string; refreshToken: string };
@@ -322,7 +323,7 @@ describe('Security and isolation (e2e)', () => {
         status: 'success',
         message: 'Reset code sent to your email',
       });
-      expect(ctx.sentEmails).toHaveLength(0);
+      expect(ctx.mailbox.find({ to: 'nobody@nowhere.test' })).toBeUndefined();
     });
 
     it("does not let one account's code verify another account", async () => {
@@ -330,8 +331,10 @@ describe('Security and isolation (e2e)', () => {
         .post(api('/forget-password/send-reset-code'))
         .send({ email: userA2.email })
         .expect(201);
-      const mail = ctx.sentEmails.find((m) => m.email === userA2.email)!;
-      const code = /is (\d{6})\./.exec(mail.message!)![1];
+      const mail = await waitFor(() =>
+        Promise.resolve(ctx.mailbox.find({ to: userA2.email! })),
+      );
+      const code = /is (\d{6})\./.exec(mail.text!)![1];
 
       await request(ctx.app.getHttpServer())
         .post(api('/forget-password/verify-reset-code'))
