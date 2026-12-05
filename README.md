@@ -15,11 +15,11 @@ Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**, on **Node.j
 
 The system has three roles:
 
-| Role          | Scope   | Description                                            |
-| ------------- | ------- | ------------------------------------------------------ |
-| `super-admin` | Global  | Manages the whole platform and all companies (tenants) |
-| `admin`       | Global  | Manages regular users across all companies             |
-| `user`        | Company | Uses the API within their own company                  |
+| Role          | Scope   | Description                                                                |
+| ------------- | ------- | -------------------------------------------------------------------------- |
+| `super-admin` | Global  | Manages the whole platform and all companies (tenants). Only one can exist |
+| `admin`       | Global  | Manages regular users across all companies                                 |
+| `user`        | Company | Uses the API within their own company                                      |
 
 ---
 
@@ -93,7 +93,7 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 - Refresh tokens are stored hashed in the `refresh_tokens` table. Tokens issued before the move to `@nestjs/authentication` are not accepted: users sign in again once after that deploy.
 - A WebSocket connection is authenticated when it opens and again on every message, so a client must reconnect with a fresh access token once its token expires. A refused message gets an `exception` event (`{ status: 'error', message }`) instead of its reply.
 - When an `fcmToken` is sent at log-in, that device token is removed from any other account, so push notifications follow the account currently signed in on the device.
-- Passwords are hashed with scrypt (`PasswordHasher` from `@nestjs/authentication`). Accounts created before the switch keep their bcrypt hash until their next successful log-in, which replaces it with a scrypt hash. Log-in takes the same time whether or not the email exists.
+- Passwords are hashed with scrypt (`PasswordHasher` from `@nestjs/authentication`); a hash made with weaker scrypt parameters is replaced at the next successful log-in. bcrypt hashes from before the switch are no longer accepted: such an account has to reset its password. Log-in takes the same time whether or not the email exists.
 - Log-in is limited to 10 requests per minute per IP. `JWT_SECRET` is required and must be at least 32 bytes (`openssl rand -base64 32`): the app refuses to start otherwise. `JWT_ACCESS_EXPIRE` and `JWT_REFRESH_EXPIRE` take durations such as `15m`, `12h` or `30d`.
 
 ---
@@ -234,6 +234,11 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 | `/api/v1/notifications/mark-all`              | PATCH  | Mark all notifications as read                |
 | `/api/v1/notifications/mark/{notificationId}` | PATCH  | Mark specific notification as read            |
 
+Who receives a notification:
+
+- `toUser` lists users by id. Ids that don't exist are left out; when the notification belongs to a company, so are users of other companies. The response's `toUser` holds the users actually kept.
+- `toRole` reaches the users with that role inside the notification's company. A notification sent by a global role (`super-admin`, `admin`) belongs to no company unless the body names one in `companyId`, so a role target needs `companyId`: without it the request answers `400`, and an unknown `companyId` answers `404`.
+
 Read state is tracked per recipient: when one user reads a notification, it stays unread for every other recipient. A user's notifications are those sent to them directly (`toUser`) and those sent to their role inside their company (`toRole`); the list, unread count, `mark/{notificationId}` and `mark-all` all cover both. Each listed notification's `status` (`read` or `unread`) is the caller's own, and the list can be filtered by read state (`?status=unread` or `?status=read`), `?module=` and `?importance=` (`low`, `medium` or `high`). Besides pagination, sorting, field selection, date range and search, these are the only filters this list accepts; other query keys answer `400`. Like every other endpoint, notification responses are wrapped as `{ "status": "success", "data": { ... } }`.
 
 ## Notification Delivery Methods
@@ -255,7 +260,8 @@ Notifications older than 90 days, read or unread, are deleted every day at 03:00
   "message": "Hello",
   "module": "system",
   "importance": "low",
-  "toRole": ["admin"]
+  "toRole": ["user"],
+  "companyId": "5a0e9c62-4f43-4a8f-9d8e-2f1f0b0d6c11"
 }
 ```
 
@@ -437,7 +443,9 @@ npm run migration:generate -- src/database/migrations/<Name>  # generate from en
 
 After generating a migration, read its SQL and add the class to `src/database/migrations/index.ts`. Run migrations as a release step before starting the new version, or set `DB_MIGRATIONS_RUN=true` to apply them on startup when only one instance starts at a time.
 
-A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration. The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`. The `OutboxSchema` migration creates the `nest_outbox` schema with the SQL of `@nestjs/outbox` (schema version 1), and `LocksAndNotificationRetention` adds the `locks` table, its fencing-token sequence and an index on `notifications.created_at`.
+A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`. The `OutboxSchema` migration creates the `nest_outbox` schema with the SQL of `@nestjs/outbox` (schema version 1), and `LocksAndNotificationRetention` adds the `locks` table, its fencing-token sequence and an index on `notifications.created_at`.
+
+`NormalizedTables` moves list columns into tables of their own and copies the data over: device tokens to `user_fcm_tokens` (a token held by several accounts goes to the one updated last), notification targets to `notification_target_users` and `notification_target_roles` (ids of users that no longer exist are dropped), and the reset-code columns to `password_reset_codes` and `password_reset_requests`. It then drops those columns, the unused `notifications.status` and the unused `users.refresh_token*` columns. Its `down` copies the data back. `ForeignKeysAndUniqueIndexes` adds foreign keys on `notifications.company_id`, `notifications.from_user_id`, `companies.created_by` and `companies.updated_by` (references to rows that no longer exist are set to null first), drops unique indexes that duplicated unique constraints, and allows only one `super-admin` with a partial unique index. It stops, and the whole run rolls back, while more than one `super-admin` exists: change the role of the others first.
 
 The app refuses to start while the `nest_outbox` schema is behind the installed `@nestjs/outbox`. After upgrading that package, add a migration with the new statements from `PostgresOutboxStore.migrationSql({ from: <current version> })` (`npx @nestjs/outbox sql` prints them).
 
