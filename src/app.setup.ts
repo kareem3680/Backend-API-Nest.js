@@ -9,7 +9,7 @@ import { SocketIoAdapter } from './shared/socket/socket-io.adapter.js';
 export function configureApp(app: NestExpressApplication): void {
   const config = appConfig(app.get(ConfigService));
 
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.trustProxy);
 
   app.use(helmet());
   app.use(compression());

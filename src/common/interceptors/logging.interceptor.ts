@@ -32,22 +32,14 @@ export class LoggingInterceptor implements NestInterceptor {
     const user = request.user;
     const startTime = Date.now();
 
+    // Failures are logged once, by HttpExceptionFilter, which also sees those thrown by guards.
     return next.handle().pipe(
-      tap({
-        next: () => {
-          const duration = Date.now() - startTime;
-          const userId = user?.id || 'unauthenticated';
-          this.logger.info(
-            `${method} ${path} ${response.statusCode} ${duration}ms - ${userId}`,
-          );
-        },
-        error: (error: Error) => {
-          const duration = Date.now() - startTime;
-          const status = (error as { status?: number }).status || 500;
-          this.logger.error(
-            `${method} ${path} ${status} ${duration}ms - ${error.message}`,
-          );
-        },
+      tap(() => {
+        const duration = Date.now() - startTime;
+        const userId = user?.id || 'unauthenticated';
+        this.logger.info(
+          `${method} ${path} ${response.statusCode} ${duration}ms - ${userId}`,
+        );
       }),
     );
   }

@@ -106,3 +106,30 @@ describe('Global rate limit from the environment (e2e)', () => {
     await welcome().expect(200);
   });
 });
+
+describe('Rate limit without a trusted proxy (e2e)', () => {
+  let ctx: E2eContext;
+
+  beforeAll(async () => {
+    process.env.TRUST_PROXY = 'false';
+    ctx = await createE2eApp();
+  });
+
+  afterAll(async () => {
+    delete process.env.TRUST_PROXY;
+    await ctx?.app.close();
+  });
+
+  it('ignores X-Forwarded-For, so a forged address gets no fresh limit', async () => {
+    const sendCode = (n: number) =>
+      request(ctx.app.getHttpServer())
+        .post('/api/v1/forget-password/send-reset-code')
+        .set({ 'X-Forwarded-For': `198.51.100.${n}` })
+        .send({ email: 'nobody@user.test' });
+
+    for (let i = 0; i < 5; i++) {
+      await sendCode(i).expect(201);
+    }
+    await sendCode(99).expect(429);
+  });
+});
