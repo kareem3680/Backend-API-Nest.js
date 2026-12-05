@@ -18,6 +18,25 @@ import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 
+const CREATE_DUPLICATE_MESSAGES: Record<
+  string,
+  (dto: CreateCompanyDto) => string
+> = {
+  name: (dto) => `Company with name "${dto.name}" already exists`,
+  email: (dto) => `Company with email "${dto.email}" already exists`,
+  commercialRegisterNumber: (dto) =>
+    `Company with commercial register number "${dto.commercialRegisterNumber}" already exists`,
+  taxNumber: (dto) =>
+    `Company with tax number "${dto.taxNumber}" already exists`,
+};
+
+const UPDATE_DUPLICATE_MESSAGES: Record<string, string> = {
+  name: 'Company name already exists',
+  email: 'Email already exists',
+  commercialRegisterNumber: 'Commercial register number already exists',
+  taxNumber: 'Tax number already exists',
+};
+
 @Injectable()
 export class CompaniesService {
   private readonly logger = new LoggerService('company');
@@ -72,10 +91,17 @@ export class CompaniesService {
       );
     }
 
-    const company = await this.companiesRepository.create({
-      ...createCompanyDto,
-      createdBy: userId,
-    });
+    const company = await this.companiesRepository
+      .create({ ...createCompanyDto, createdBy: userId })
+      .catch((error: unknown) => {
+        const message =
+          CREATE_DUPLICATE_MESSAGES[
+            this.companiesRepository.violatedUniqueProperty(error) ?? ''
+          ];
+        throw message
+          ? new BadRequestException(message(createCompanyDto))
+          : error;
+      });
 
     this.logger.info('Company created', { companyId: company.id });
 
@@ -160,10 +186,15 @@ export class CompaniesService {
     }
 
     const updateData = { ...updateCompanyDto, updatedBy: userId };
-    const updatedCompany = await this.companiesRepository.update(
-      id,
-      updateData,
-    );
+    const updatedCompany = await this.companiesRepository
+      .update(id, updateData)
+      .catch((error: unknown) => {
+        const message =
+          UPDATE_DUPLICATE_MESSAGES[
+            this.companiesRepository.violatedUniqueProperty(error) ?? ''
+          ];
+        throw message ? new BadRequestException(message) : error;
+      });
 
     if (!updatedCompany) {
       throw new NotFoundException('Company not found');

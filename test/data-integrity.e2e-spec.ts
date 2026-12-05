@@ -135,6 +135,49 @@ describe('Data integrity (e2e)', () => {
         .expect(400);
     });
 
+    it('filters by module and importance', async () => {
+      const urgent = await send({
+        toUser: [first.id],
+        module: 'billing',
+        importance: 'high',
+      });
+
+      expect(
+        (await list(first, { module: 'billing' })).map((n) => n.id),
+      ).toEqual([urgent]);
+      expect(
+        (await list(first, { importance: 'high' })).map((n) => n.id),
+      ).toEqual([urgent]);
+      expect(
+        (await list(first, { module: 'billing', importance: 'low' })).map(
+          (n) => n.id,
+        ),
+      ).toEqual([]);
+      await request(server())
+        .get(api('/notifications'))
+        .query({ importance: 'urgent' })
+        .set(bearer(tokens[first.id].accessToken))
+        .expect(400);
+      await request(server())
+        .get(api('/notifications'))
+        .query({ title: 'Hello' })
+        .set(bearer(tokens[first.id].accessToken))
+        .expect(400);
+
+      await request(server())
+        .patch(api(`/notifications/mark/${urgent}`))
+        .set(bearer(tokens[first.id].accessToken))
+        .expect(200);
+    });
+
+    it('refuses roles that do not exist as recipients', async () => {
+      await request(server())
+        .post(api('/notifications/send'))
+        .send({ title: 'Hello', message: 'World', toRole: ['owner'] })
+        .set(bearer(tokens[superAdmin.id].accessToken))
+        .expect(400);
+    });
+
     it("refreshes recipients' cached lists when a notification is sent", async () => {
       await list(second);
       const before = await unreadCount(second);
@@ -269,6 +312,75 @@ describe('Data integrity (e2e)', () => {
           .find({ where: { companyId: company.id }, select: { jobId: true } })
       ).map((user) => user.jobId);
       expect(new Set(jobIds).size).toBe(8);
+    });
+
+    it('answers 400, not 500, when concurrent requests take the same email', async () => {
+      const company = await createCompany(ctx, 'same-email');
+      const email = `same-${company.id}@user.test`;
+      const responses = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          request(server())
+            .post(api('/admin-dashboard'))
+            .send({
+              name: `Twin ${i}`,
+              email,
+              role: 'user',
+              password: 'Passw0rd',
+              passwordConfirmation: 'Passw0rd',
+              companyId: company.id,
+            })
+            .set(bearer(tokens[superAdmin.id].accessToken)),
+        ),
+      );
+
+      const statuses = responses.map((res) => res.status).sort((a, b) => a - b);
+      expect(statuses).toEqual([201, 400, 400, 400, 400, 400]);
+      for (const res of responses.filter((r) => r.status === 400)) {
+        expect((res.body as { message: string }).message).toBe(
+          'Email already exists',
+        );
+      }
+    });
+
+    it('answers 400 when concurrent requests create companies with the same tax number', async () => {
+      const taxNumber = `TAX-race-${Date.now()}`;
+      const responses = await Promise.all(
+        Array.from({ length: 4 }, (_, i) =>
+          request(server())
+            .post(api('/companies'))
+            .send({
+              name: `race-${i}-${taxNumber}`,
+              nameAr: 'race',
+              nameEn: 'race',
+              email: `race-${i}-${taxNumber}@company.test`,
+              phone: '000',
+              whatsapp: '000',
+              commercialRegisterNumber: `CR-race-${i}-${taxNumber}`,
+              country: 'EG',
+              politicalManager: 'Manager',
+              taxNumber,
+              legalEntityName: 'race',
+              city: 'Cairo',
+            })
+            .set(bearer(tokens[superAdmin.id].accessToken)),
+        ),
+      );
+
+      expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        201, 400, 400, 400,
+      ]);
+    });
+
+    it('validates the company id and the profile name length', async () => {
+      await request(server())
+        .get(api('/companies/not-a-uuid/users'))
+        .set(bearer(tokens[superAdmin.id].accessToken))
+        .expect(400);
+      await request(server())
+        .patch(api('/profile/me'))
+        .send({ name: 'x'.repeat(31) })
+        .set(bearer(tokens[superAdmin.id].accessToken))
+        .expect(400);
     });
   });
 

@@ -10,6 +10,7 @@ import { User } from '../entities/user.entity.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { ProfileResponseDto } from './dto/profile-response.dto.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
+import { violatedUniqueProperty } from '../../../common/utils/unique-violation.util.js';
 
 @Injectable()
 export class ProfileService {
@@ -53,7 +54,17 @@ export class ProfileService {
     if (email) updateFields.email = email;
     if (profileImage) updateFields.profileImage = profileImage;
 
-    await this.userRepository.update(userId, updateFields);
+    await this.userRepository
+      .update(userId, updateFields)
+      .catch((error: unknown) => {
+        if (
+          violatedUniqueProperty(error, this.userRepository.metadata) ===
+          'email'
+        ) {
+          throw new BadRequestException('This email is already in use.');
+        }
+        throw error;
+      });
 
     const user = await this.userRepository.findOne({ where: { id: userId } });
     if (!user) {

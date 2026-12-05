@@ -124,11 +124,17 @@ export class UsersService {
       password: await this.passwordHasher.hash(password),
     };
 
-    const newUser = await this.usersRepository.createUserWithJobId(
-      userData,
-      (manager, created) =>
+    const newUser = await this.usersRepository
+      .createUserWithJobId(userData, (manager, created) =>
         this.outbox.add(manager, userCreatedMessage(created.id)),
-    );
+      )
+      .catch((error: unknown) => {
+        // A concurrent request can take the email between the check above and the insert.
+        if (this.usersRepository.violatedUniqueProperty(error) === 'email') {
+          throw new BadRequestException('Email already exists');
+        }
+        throw error;
+      });
     this.outbox.notify();
 
     this.logger.info('User created', {

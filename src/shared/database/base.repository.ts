@@ -12,6 +12,7 @@ import {
   PaginationMetaDto,
 } from '../../common/dto/paginated-response.dto.js';
 import { ClassConstructor } from '../../common/interfaces/class-constructor.interface.js';
+import { violatedUniqueProperty } from '../../common/utils/unique-violation.util.js';
 
 export abstract class BaseRepository<T extends ObjectLiteral> {
   constructor(protected readonly repository: Repository<T>) {}
@@ -38,6 +39,10 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
   async delete(id: string): Promise<boolean> {
     const result = await this.repository.delete(id);
     return (result.affected ?? 0) > 0;
+  }
+
+  violatedUniqueProperty(error: unknown): string | undefined {
+    return violatedUniqueProperty(error, this.repository.metadata);
   }
 
   createQueryBuilder(alias: string): SelectQueryBuilder<T> {

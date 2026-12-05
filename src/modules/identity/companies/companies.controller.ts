@@ -97,7 +97,7 @@ export class CompaniesController {
 
   @Get(':companyId/users')
   async getCompanyUsers(
-    @Param('companyId') companyId: string,
+    @Param('companyId', ParseUUIDPipe) companyId: string,
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<UserResponseDto>> {
     return this.companiesService.getCompanyUsers(companyId, query);
