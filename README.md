@@ -370,6 +370,7 @@ The `Dockerfile` builds a production image on Node.js 26 (the version `package.j
 ```bash
 docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t api-postgre-sql .
 docker run --rm --env-file <production env file> api-postgre-sql npm run migration:run:prod   # release step
+docker run --rm --env-file <production env file> api-postgre-sql npm run seed:prod            # once, after the first migration
 ```
 
 `compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. It never reads the app's `.env`, so it cannot reach Supabase, Brevo or Firebase: email, push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
@@ -377,7 +378,7 @@ docker run --rm --env-file <production env file> api-postgre-sql npm run migrati
 ```bash
 export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
 docker compose up -d --build
-docker compose run --rm --no-deps app node dist/seed.js   # creates the local super admin (SUPER_ADMIN_* defaults)
+docker compose run --rm --no-deps -e SUPER_ADMIN_EMAIL=admin@local.test -e SUPER_ADMIN_PASSWORD=<password> app node dist/seed.js
 docker compose down        # add -v to delete the local data
 ```
 
@@ -401,6 +402,14 @@ After generating a migration, read its SQL and add the class to `src/database/mi
 A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The old `notifications.status` column is no longer used and will be dropped in a later migration. The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`. The `OutboxSchema` migration creates the `nest_outbox` schema with the SQL of `@nestjs/outbox` (schema version 1), and `LocksAndNotificationRetention` adds the `locks` table, its fencing-token sequence and an index on `notifications.created_at`.
 
 The app refuses to start while the `nest_outbox` schema is behind the installed `@nestjs/outbox`. After upgrading that package, add a migration with the new statements from `PostgresOutboxStore.migrationSql({ from: <current version> })` (`npx @nestjs/outbox sql` prints them).
+
+## Seeding the Super Admin
+
+`npm run seed` (built, `.env` loaded) or `npm run seed:prod` (from `dist`) creates the `super-admin` account from `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_NAME` (default `Super Admin`). Email and password have no defaults; the password follows the API's rule (at least 5 characters with a letter and a number) and is stored as a scrypt hash.
+
+- When a `super-admin` already exists, the seed changes nothing and exits successfully, so it is safe to run on every release. To change that account's password, use the API.
+- It stops with an error when the email belongs to another user, or when the database is unreachable (no retries).
+- It starts only the database connection: no HTTP server, outbox relay, scheduled jobs or telemetry. It does not run migrations, so run them first.
 
 # Testing
 

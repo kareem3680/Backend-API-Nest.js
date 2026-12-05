@@ -23,7 +23,9 @@
     "migration:run": "nest build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js",
     "migration:revert": "nest build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:revert -d dist/database/data-source.js",
     "migration:show": "nest build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:show -d dist/database/data-source.js",
-    "migration:run:prod": "node ./node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js"
+    "migration:run:prod": "node ./node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js",
+    "seed": "nest build && node --env-file-if-exists=.env dist/seed.js",
+    "seed:prod": "node dist/seed.js"
   },
   "dependencies": {
     "@keyv/redis": "^6.1.0",
