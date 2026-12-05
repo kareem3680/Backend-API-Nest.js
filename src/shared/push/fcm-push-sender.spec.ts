@@ -1,26 +1,18 @@
-import { ConfigService } from '@nestjs/config';
-import { FcmService } from './fcm.service.js';
+import type { Messaging } from 'firebase-admin/messaging';
+import { FcmPushSender } from './fcm-push-sender.js';
 
 const sendEachForMulticast = vi.fn();
 
-vi.mock('firebase-admin/app', () => ({
-  getApps: () => [{}],
-  initializeApp: vi.fn(),
-  cert: vi.fn(),
-}));
-vi.mock('firebase-admin/messaging', () => ({
-  getMessaging: () => ({ sendEachForMulticast }),
-}));
-
 const failure = (code: string) => ({ success: false, error: { code } });
 
-describe('FcmService', () => {
-  let service: FcmService;
+describe('FcmPushSender', () => {
+  let service: FcmPushSender;
 
   beforeEach(() => {
     sendEachForMulticast.mockReset();
-    service = new FcmService({} as ConfigService);
-    service.onModuleInit();
+    service = new FcmPushSender({
+      sendEachForMulticast,
+    } as unknown as Messaging);
   });
 
   it('marks only dead tokens as invalid', async () => {
@@ -89,5 +81,19 @@ describe('FcmService', () => {
       ),
     ).toEqual([500, 500, 1]);
     expect(result.success).toBe(1001);
+  });
+
+  it('sends nothing without credentials', async () => {
+    const disabled = new FcmPushSender(null);
+
+    const result = await disabled.sendToUsers(
+      [{ id: 'u1', fcmTokens: ['t1'] }],
+      'Title',
+      'Body',
+    );
+
+    expect(disabled.isEnabled()).toBe(false);
+    expect(result).toEqual({ success: 0, failed: 0, invalidTokens: new Map() });
+    expect(sendEachForMulticast).not.toHaveBeenCalled();
   });
 });

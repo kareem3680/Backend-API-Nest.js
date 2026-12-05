@@ -7,7 +7,7 @@ import { Notification } from '../entities/notification.entity.js';
 import { UsersRepository } from '../../identity/users/repository/users.repository.js';
 import { User } from '../../identity/entities/user.entity.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
-import { FcmService } from '../../../shared/fcm/fcm.service.js';
+import { PushSender } from '../../../shared/push/push-sender.js';
 import { SOCKET_EVENTS } from '../../../shared/socket/constants/socket.constants.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
@@ -26,7 +26,7 @@ export class NotificationDeliveryConsumer {
     private readonly notificationsRepository: NotificationsRepository,
     private readonly usersRepository: UsersRepository,
     private readonly socketGateway: SocketGateway,
-    private readonly fcmService: FcmService,
+    private readonly pushSender: PushSender,
     private readonly metrics: AppMetrics,
   ) {}
 
@@ -68,7 +68,7 @@ export class NotificationDeliveryConsumer {
   async sendPush({
     notificationId,
   }: NotificationCreatedPayload): Promise<void> {
-    if (!this.fcmService.isInitialized()) {
+    if (!this.pushSender.isEnabled()) {
       return;
     }
 
@@ -78,7 +78,7 @@ export class NotificationDeliveryConsumer {
     }
 
     const { notification, recipients } = delivery;
-    const result = await this.fcmService.sendToUsers(
+    const result = await this.pushSender.sendToUsers(
       recipients,
       notification.title,
       notification.message,

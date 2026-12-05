@@ -18,7 +18,7 @@ import { LockStoreModule } from './shared/locks/lock-store.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { SocketModule } from './shared/socket/socket.module.js';
-import { FcmModule } from './shared/fcm/fcm.module.js';
+import { PushModule } from './shared/push/push.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { HealthModule } from './shared/health/health.module.js';
@@ -77,7 +77,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CacheModule,
     EmailModule,
     SocketModule,
-    FcmModule,
+    PushModule,
     IdentityModule,
     NotificationsModule,
     HealthModule,

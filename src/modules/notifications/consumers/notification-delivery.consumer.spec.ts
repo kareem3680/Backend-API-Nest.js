@@ -2,7 +2,7 @@ import { NotificationDeliveryConsumer } from './notification-delivery.consumer.j
 import { NotificationsRepository } from '../repository/notifications.repository.js';
 import { UsersRepository } from '../../identity/users/repository/users.repository.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
-import { FcmService } from '../../../shared/fcm/fcm.service.js';
+import { PushSender } from '../../../shared/push/push-sender.js';
 import { SOCKET_EVENTS } from '../../../shared/socket/constants/socket.constants.js';
 import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
@@ -24,8 +24,8 @@ describe('NotificationDeliveryConsumer', () => {
     removeFcmTokens: ReturnType<typeof vi.fn>;
   };
   let socketGateway: { emitToUser: ReturnType<typeof vi.fn> };
-  let fcmService: {
-    isInitialized: ReturnType<typeof vi.fn>;
+  let pushSender: {
+    isEnabled: ReturnType<typeof vi.fn>;
     sendToUsers: ReturnType<typeof vi.fn>;
   };
   let metrics: {
@@ -49,8 +49,8 @@ describe('NotificationDeliveryConsumer', () => {
       removeFcmTokens: vi.fn().mockResolvedValue(undefined),
     };
     socketGateway = { emitToUser: vi.fn() };
-    fcmService = {
-      isInitialized: vi.fn().mockReturnValue(true),
+    pushSender = {
+      isEnabled: vi.fn().mockReturnValue(true),
       sendToUsers: vi.fn().mockResolvedValue({
         success: 1,
         failed: 2,
@@ -65,7 +65,7 @@ describe('NotificationDeliveryConsumer', () => {
       notificationsRepository as unknown as NotificationsRepository,
       usersRepository as unknown as UsersRepository,
       socketGateway as unknown as SocketGateway,
-      fcmService as unknown as FcmService,
+      pushSender as unknown as PushSender,
       metrics as unknown as AppMetrics,
     );
   });
@@ -115,7 +115,7 @@ describe('NotificationDeliveryConsumer', () => {
     await consumer.sendPush({ notificationId: 'gone' });
 
     expect(socketGateway.emitToUser).not.toHaveBeenCalled();
-    expect(fcmService.sendToUsers).not.toHaveBeenCalled();
+    expect(pushSender.sendToUsers).not.toHaveBeenCalled();
   });
 
   it('does not query users for a global notification by role', async () => {
