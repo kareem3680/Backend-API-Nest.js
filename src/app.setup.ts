@@ -5,10 +5,12 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import compression from 'compression';
 import { appConfig } from './config/configuration.js';
+import { redisConfig } from './config/redis.config.js';
 import { SocketIoAdapter } from './shared/socket/socket-io.adapter.js';
 
 export function configureApp(app: NestExpressApplication): void {
-  const config = appConfig(app.get(ConfigService));
+  const configService = app.get(ConfigService);
+  const config = appConfig(configService);
 
   app.set('trust proxy', config.trustProxy);
 
@@ -23,7 +25,9 @@ export function configureApp(app: NestExpressApplication): void {
     origin: allowedOrigins,
     credentials: true,
   });
-  app.useWebSocketAdapter(new SocketIoAdapter(app, allowedOrigins));
+  app.useWebSocketAdapter(
+    new SocketIoAdapter(app, allowedOrigins, redisConfig(configService)),
+  );
 
   app.enableVersioning({
     type: VersioningType.URI,

@@ -162,7 +162,10 @@ export class SocketGateway
   }
 
   disconnectUser(userId: string): void {
-    this.server?.in(getUserRoom(userId)).disconnectSockets(true);
+    const room = getUserRoom(userId);
+    // Local sockets directly: other instances are reached through Redis, which may be down.
+    this.server?.local.in(room).disconnectSockets(true);
+    this.server?.in(room).disconnectSockets(true);
   }
 
   emitToUsers(userIds: string[], event: string, payload: unknown): void {
