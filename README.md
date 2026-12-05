@@ -11,6 +11,56 @@ Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**, on **Node.j
 
 ---
 
+# Architecture
+
+A single NestJS 12 application (ESM, TypeScript 6), stateless so that several instances can run behind a load balancer:
+
+| Folder                      | Contents                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/modules/identity`      | Sign-in and sessions (`auth`), reset codes (`password`), the signed-in user's account (`profile`), companies (`companies`, super-admin dashboard), users (`users`, admin dashboard), and their entities |
+| `src/modules/notifications` | Notifications, their targets and read state, the delivery consumers, the list cache and the retention job                                                                                               |
+| `src/shared`                | Infrastructure the modules share: Redis cache, mail, push (FCM), Socket.io gateway and adapter, transactional outbox, locks, health probes, metrics                                                     |
+| `src/common`                | Cross-cutting pieces: query DTOs, exception filter, guards, interceptors, logger and helpers                                                                                                            |
+| `src/config`                | Typed readers of the environment variables (`emailConfig(configService)` and the like); a wrong value stops the app at startup                                                                          |
+| `src/database`              | TypeORM data source, migrations and the super-admin seed                                                                                                                                                |
+| `src/i18n`                  | Message catalogs (English and Arabic)                                                                                                                                                                   |
+
+Each feature module follows controller → service → repository: controllers validate input with `class-validator` DTOs, permissions are declared on every route with `@nestjs/authorization` policies (`@Can()`), and every query is limited to the caller's company (see [Multi-Tenant Isolation](#multi-tenant-isolation)). Work that must follow a database change (notifications, emails) is written to the outbox in the same transaction and run by consumers after commit.
+
+| Concern            | Package                                                                         |
+| ------------------ | ------------------------------------------------------------------------------- |
+| Database           | PostgreSQL through `@nestjs/typeorm` (TypeORM migrations, no `synchronize`)     |
+| Sign-in, tokens    | `@nestjs/authentication` (scrypt password hashes, rotating refresh tokens)      |
+| Permissions        | `@nestjs/authorization`                                                         |
+| Cache, rate limits | Redis through `@nestjs/cache-manager` and `@nestjs/throttler`                   |
+| Background work    | `@nestjs/outbox`, `@nestjs/schedule` with `@nestjs/locks`                       |
+| Real time, push    | `@nestjs/websockets` (Socket.io with the Redis adapter), `firebase-admin` (FCM) |
+| Email              | `@nestjs/mail` (SMTP)                                                           |
+| Health, telemetry  | `@nestjs/terminus`, `@nestjs/observe`                                           |
+| Messages           | `@nestjs/i18n`                                                                  |
+
+All routes live under `/api/v1`, except the `/health` and `/ready` probes.
+
+---
+
+# Getting Started
+
+Requirements: Node.js 26 or later, PostgreSQL, and Redis.
+
+```bash
+npm ci
+cp .env.example .env        # then fill it in: see below
+npm run migration:run       # builds, then applies the migrations to the database in .env
+npm run seed                # creates the super admin (once)
+npm run start:dev           # http://localhost:8000/api/v1
+```
+
+`.env.example` lists every variable the app reads, with a comment for each group. At least set `DATABASE_URL` (or the `DB_*` variables), `REDIS_URL`, `JWT_SECRET` (32 bytes or more), `ALLOWED_ORIGINS`, and `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the seed. Without an SMTP server keep `MAIL_TRANSPORT=log`. Push notifications need `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account (the key may be on one line with `\n` escapes); without them push is off and sockets still deliver. Monitoring needs `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET`, written by `npx @nestjs/observe link`.
+
+To try the whole stack without installing PostgreSQL or Redis, use `compose.yaml` (see [Running with Docker](#running-with-docker)).
+
+---
+
 # Roles
 
 The system has three roles:
