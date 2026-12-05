@@ -58,6 +58,9 @@
     "userNotFound": "User not found",
     "currentInvalid": "Current password is invalid"
   },
+  "outbox": {
+    "deadLetterNotFound": "Dead letter not found"
+  },
   "http": {
     "badRequest": "Bad Request",
     "unauthorized": "Unauthorized",

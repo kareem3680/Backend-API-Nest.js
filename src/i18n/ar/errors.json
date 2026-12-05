@@ -58,6 +58,9 @@
     "userNotFound": "المستخدم غير موجود",
     "currentInvalid": "كلمة المرور الحالية غير صحيحة"
   },
+  "outbox": {
+    "deadLetterNotFound": "الرسالة الفاشلة غير موجودة"
+  },
   "http": {
     "badRequest": "طلب غير صالح",
     "unauthorized": "غير مصرّح",

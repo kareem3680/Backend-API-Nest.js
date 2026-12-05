@@ -75,6 +75,14 @@ const PROTECTED_ROUTES: RouteCase[] = [
   { method: 'patch', path: `/companies/activate/${id}`, expected: SUPER_ADMIN },
   { method: 'get', path: `/companies/${id}/users`, expected: SUPER_ADMIN },
 
+  { method: 'get', path: '/outbox/dead-letters', expected: SUPER_ADMIN },
+  { method: 'get', path: `/outbox/dead-letters/${id}`, expected: SUPER_ADMIN },
+  {
+    method: 'post',
+    path: `/outbox/dead-letters/${id}/requeue`,
+    expected: SUPER_ADMIN,
+  },
+
   { method: 'get', path: '/admin-dashboard', expected: GLOBAL_ROLES },
   { method: 'post', path: '/admin-dashboard', expected: GLOBAL_ROLES },
   { method: 'get', path: `/admin-dashboard/${id}`, expected: GLOBAL_ROLES },
@@ -226,7 +234,7 @@ describe('Authorization (e2e)', () => {
         : [],
     );
 
-    expect(served).toHaveLength(33);
+    expect(served).toHaveLength(36);
     expect(new Set(covered)).toEqual(new Set(served));
   });
 });

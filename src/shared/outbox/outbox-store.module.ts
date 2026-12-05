@@ -4,10 +4,14 @@ import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { DataSource } from 'typeorm';
 import { OutboxHousekeepingJob } from './outbox-housekeeping.job.js';
 import { OutboxMetricsSampler } from './outbox-metrics.sampler.js';
+import { DeadLettersController } from './dead-letters.controller.js';
+import { DeadLetterPolicy } from './dead-letter.policy.js';
 
 @Module({
   imports: [OutboxModule.forRoot()],
+  controllers: [DeadLettersController],
   providers: [
+    DeadLetterPolicy,
     OutboxHousekeepingJob,
     OutboxMetricsSampler,
     {
