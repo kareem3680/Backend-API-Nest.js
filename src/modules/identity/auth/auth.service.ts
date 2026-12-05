@@ -1,22 +1,29 @@
-import {
-  Injectable,
-  UnauthorizedException,
-  ConflictException,
-} from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { plainToInstance } from 'class-transformer';
-import * as bcrypt from 'bcryptjs';
-import ms from 'ms';
-import { SignupDto } from './dto/signup.dto';
-import { LoginDto } from './dto/login.dto';
-import { AuthResponseDto } from './dto/auth-response.dto';
-import { UserResponseDto } from '../users/dto/user-response.dto';
-import { UsersRepository } from '../users/repository/users.repository';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { User } from '../entities/user.entity';
-import { jwtConfig } from '../../../config/jwt.config';
+import {
+  AuthenticationError,
+  PasswordHasher,
+  TokenService,
+} from '@nestjs/authentication';
+import { LoginDto } from './dto/login.dto.js';
+import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { User } from '../entities/user.entity.js';
+import {
+  SESSION_ERRORS,
+  getSessionError,
+  isCompanySuspended,
+} from './session-validation.js';
+
+export interface IssuedTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}
 
 @Injectable()
 export class AuthService {
@@ -24,92 +31,41 @@ export class AuthService {
 
   constructor(
     private usersRepository: UsersRepository,
-    private jwtService: JwtService,
-    private emailService: EmailService,
-    private configService: ConfigService,
+    private tokenService: TokenService,
+    private socketGateway: SocketGateway,
+    private passwordHasher: PasswordHasher,
   ) {}
 
-  async validateUser(
-    email: string,
-    password: string,
-  ): Promise<{ _id: string; role: string; companyId?: string | null } | null> {
+  async validateUser(email: string, password: string): Promise<User | null> {
     const user = await this.usersRepository.findByEmailWithPassword(email);
 
-    if (!user) {
-      return null;
-    }
-
-    const isPasswordValid = await user.comparePassword(password);
-    if (!isPasswordValid) {
+    const isPasswordValid = await this.verifyPassword(user, password);
+    if (!user || !isPasswordValid) {
       return null;
     }
 
     if (!user.active) {
-      throw new UnauthorizedException(
-        'Your account has been deactivated. Please contact support.',
-      );
+      throw new UnauthorizedException(SESSION_ERRORS.DEACTIVATED);
     }
 
-    return {
-      _id: user.id,
-      role: user.role,
-      companyId: user.companyId,
-    };
+    if (isCompanySuspended(user)) {
+      throw new UnauthorizedException(SESSION_ERRORS.COMPANY_SUSPENDED);
+    }
+
+    return user;
   }
 
-  async signup(signupDto: SignupDto): Promise<AuthResponseDto> {
-    if (signupDto.password !== signupDto.passwordConfirmation) {
-      throw new ConflictException(
-        'Password confirmation does not match password',
-      );
+  /**
+   * Checks a password in the same time whether or not the user exists, and
+   * replaces an outdated hash once the password is known.
+   */
+  async verifyPassword(user: User | null, password: string): Promise<boolean> {
+    const stored = user?.password;
+    const valid = await this.passwordHasher.verify(password, stored);
+    if (valid && user && this.passwordHasher.needsRehash(stored!)) {
+      await this.storePasswordHash(user, password, stored!);
     }
-
-    const existingUser = await this.usersRepository.findByEmail(
-      signupDto.email,
-    );
-    if (existingUser) {
-      throw new ConflictException('Email already in use');
-    }
-
-    const { ...userData } = signupDto;
-    const user = await this.usersRepository.createUserWithJobId({
-      ...userData,
-      role: 'user',
-    });
-
-    const accessToken = this.createAccessToken(user);
-    const refreshTokenObj = await this.createRefreshToken(user);
-
-    await this.usersRepository.updateRefreshToken(
-      user.id,
-      refreshTokenObj.hashed,
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
-
-    this.emailService
-      .sendEmail({
-        email: user.email!,
-        subject: 'Welcome to Backend API!',
-        message:
-          'Your account has been successfully created!\nThank you for joining us.',
-      })
-      .catch((err: Error) =>
-        this.logger.error('Email sending failed', { error: err.message }),
-      );
-
-    this.logger.info('User registered successfully', {
-      email: user.email,
-      userId: user.id,
-    });
-
-    const response = new AuthResponseDto();
-    response.user = plainToInstance(UserResponseDto, user, {
-      excludeExtraneousValues: true,
-    });
-    response.accessToken = accessToken;
-    response.refreshToken = refreshTokenObj.token;
-
-    return response;
+    return valid;
   }
 
   async login(loginDto: LoginDto): Promise<AuthResponseDto> {
@@ -119,120 +75,86 @@ export class AuthService {
     );
 
     if (!validatedUser) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException(t('errors.auth.invalidCredentials'));
     }
 
-    const user = await this.usersRepository.findOne(validatedUser._id);
+    if (loginDto.fcmToken) {
+      await this.usersRepository.assignFcmToken(
+        validatedUser.id,
+        loginDto.fcmToken,
+      );
+    }
+
+    const user = await this.usersRepository.findOne(validatedUser.id);
 
     if (!user) {
-      throw new UnauthorizedException('User not found');
+      throw new UnauthorizedException(t('errors.auth.userNotFound'));
     }
 
-    let fcmTokenProvided = false;
-
-    if (loginDto.fcmToken && !user.fcmTokens.includes(loginDto.fcmToken)) {
-      user.fcmTokens.push(loginDto.fcmToken);
-      await this.usersRepository.update(user.id, { fcmTokens: user.fcmTokens });
-      fcmTokenProvided = true;
-    }
-
-    const accessToken = this.createAccessToken(user);
-    const refreshTokenObj = await this.createRefreshToken(user);
-
-    await this.usersRepository.updateRefreshToken(
-      user.id,
-      refreshTokenObj.hashed,
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
+    const tokens = await this.issueTokens(user);
 
     this.logger.info('User logged in successfully', {
       userId: user.id,
-      email: user.email,
-      fcmTokenProvided: fcmTokenProvided,
-      fcmTokensCount: user.fcmTokens.length,
+      fcmTokenProvided: Boolean(loginDto.fcmToken),
     });
 
     const response = new AuthResponseDto();
     response.user = plainToInstance(UserResponseDto, user, {
       excludeExtraneousValues: true,
     });
-    response.accessToken = accessToken;
-    response.refreshToken = refreshTokenObj.token;
+    response.accessToken = tokens.accessToken;
+    response.refreshToken = tokens.refreshToken;
 
     return response;
   }
 
-  async refreshToken(token: string): Promise<{ accessToken: string }> {
-    if (!token) {
-      throw new UnauthorizedException('Refresh token required');
-    }
-
-    let decoded: { userId: string };
-    try {
-      decoded = this.jwtService.verify(token);
-    } catch {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const user = await this.usersRepository.findOne(decoded.userId);
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
-
-    const isValid = await user.compareRefreshToken(token);
-    if (!isValid) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    const accessToken = this.createAccessToken(user);
-
-    return { accessToken };
+  /** Rotates the refresh token; a spent token is a 401 and ends its whole sign-in. */
+  async refreshToken(token: string): Promise<IssuedTokens> {
+    return this.tokenService.refresh(token, {
+      claims: async (claims, userId) => {
+        const sessionError = getSessionError(
+          await this.usersRepository.findWithCompany(userId),
+        );
+        if (sessionError) {
+          throw new AuthenticationError(sessionError);
+        }
+        return claims;
+      },
+    });
   }
 
   async logout(userId: string): Promise<{ message: string }> {
-    const user = await this.usersRepository.findOne(userId);
-
-    if (user) {
-      user.fcmTokens = [];
-      await this.usersRepository.update(user.id, { fcmTokens: [] });
-    }
-
-    await this.usersRepository.updateRefreshToken(userId, null, null);
+    await this.usersRepository.removeAllFcmTokens(userId);
+    await this.tokenService.revokeAll(userId);
+    this.socketGateway.disconnectUser(userId);
 
     this.logger.info('User logged out successfully', { userId });
 
-    return { message: 'Logged out successfully' };
+    return { message: t('messages.auth.loggedOut') };
   }
 
-  private createAccessToken(user: User): string {
-    const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.accessExpiresIn as ms.StringValue);
-
-    return this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
-    );
-  }
-
-  private async createRefreshToken(
+  private async storePasswordHash(
     user: User,
-  ): Promise<{ token: string; hashed: string }> {
-    const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.refreshExpiresIn as ms.StringValue);
+    password: string,
+    verifiedHash: string,
+  ): Promise<void> {
+    const hash = await this.passwordHasher.hash(password);
+    // Only replaces the hash just verified: a password changed meanwhile must not be reverted.
+    const result = await this.usersRepository
+      .getRepository()
+      .update({ id: user.id, password: verifiedHash }, { password: hash });
+    if (result.affected === 1) {
+      user.password = hash;
+    }
+  }
 
-    const token = this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
-    );
-    const hashed = await bcrypt.hash(token, 12);
-    return { token, hashed };
+  issueTokens(user: User): Promise<IssuedTokens> {
+    return this.tokenService.issue(user.id, { method: 'password' });
+  }
+
+  /** Ends every existing sign-in of the user, then signs them in again. */
+  async reissueTokens(user: User): Promise<IssuedTokens> {
+    await this.tokenService.revokeAll(user.id);
+    return this.issueTokens(user);
   }
 }

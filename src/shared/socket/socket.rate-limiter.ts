@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { socketConfig } from '../../config/socket.config';
-import { LoggerService } from '../../common/utils/logger.util';
+import { socketConfig } from '../../config/socket.config.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 interface RateLimitEntry {
   timestamps: number[];

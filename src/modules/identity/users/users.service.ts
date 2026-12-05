@@ -4,19 +4,35 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, FindOptionsWhere } from 'typeorm';
+import { Repository, FindOptionsWhere, EntityManager } from 'typeorm';
+import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
-import { UsersRepository } from './repository/users.repository';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { UserResponseDto } from './dto/user-response.dto';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { isGlobalRole, GLOBAL_ROLES } from '../../../common/constants';
-import { User } from '../entities/user.entity';
-import { Company } from '../entities/company.entity';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { AuthorizationService } from '@nestjs/authorization';
+import { UsersRepository } from './repository/users.repository.js';
+import { userCreatedMessage } from './consumers/welcome-email.consumer.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { UserResponseDto } from './dto/user-response.dto.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import {
+  isGlobalRole,
+  GLOBAL_ROLES,
+  type UserRole,
+} from '../../../common/constants/index.js';
+import { UserManagementPolicy } from './policies/user-management.policy.js';
+import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+
+export interface UserManagementRequester {
+  id: string;
+  role: UserRole;
+  companyId: string | null | undefined;
+}
 
 @Injectable()
 export class UsersService {
@@ -24,13 +40,17 @@ export class UsersService {
 
   constructor(
     private usersRepository: UsersRepository,
-    private emailService: EmailService,
+    private outbox: Outbox<EntityManager>,
     @InjectRepository(Company)
     private companyRepository: Repository<Company>,
+    private socketGateway: SocketGateway,
+    private tokenService: TokenService,
+    private passwordHasher: PasswordHasher,
+    private authorization: AuthorizationService,
   ) {}
 
   async createUser(
-    requesterRole: string,
+    requesterRole: UserRole,
     requesterCompanyId: string | null | undefined,
     createUserDto: CreateUserDto,
   ): Promise<UserResponseDto> {
@@ -44,12 +64,19 @@ export class UsersService {
 
     if (password !== passwordConfirmation) {
       throw new BadRequestException(
-        'Password confirmation does not match password',
+        t('errors.user.passwordConfirmationMismatch'),
       );
     }
 
-    if (role === 'admin' && requesterRole !== 'super-admin') {
-      throw new ForbiddenException('Only super admin can create admin user');
+    if (
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'grantRole',
+        { role: requesterRole },
+        role,
+      ))
+    ) {
+      throw new ForbiddenException(t('errors.user.onlySuperAdminCreatesAdmin'));
     }
 
     let companyIdToUse: string | null = null;
@@ -60,15 +87,13 @@ export class UsersService {
         companyIdToUse = null;
       } else {
         if (!bodyCompanyId) {
-          throw new BadRequestException(
-            'Company ID is required for global roles',
-          );
+          throw new BadRequestException(t('errors.user.companyIdRequired'));
         }
         companyIdToUse = bodyCompanyId;
       }
     } else {
       if (!requesterCompanyId) {
-        throw new BadRequestException('Company context is required');
+        throw new BadRequestException(t('errors.user.companyContextRequired'));
       }
       companyIdToUse = requesterCompanyId;
     }
@@ -78,38 +103,38 @@ export class UsersService {
         where: { id: companyIdToUse },
       });
       if (!company) {
-        throw new NotFoundException('Company not found');
+        throw new NotFoundException(t('errors.company.notFound'));
       }
     }
 
     if (!rest.email) {
-      throw new BadRequestException('Email is required');
+      throw new BadRequestException(t('errors.user.emailRequired'));
     }
 
     const existingEmail = await this.usersRepository.findByEmail(rest.email);
     if (existingEmail) {
-      throw new BadRequestException('Email already exists');
+      throw new BadRequestException(t('errors.user.emailExists'));
     }
 
     const userData: Partial<User> = {
       ...rest,
       role,
       companyId: companyIdToUse,
-      password,
+      password: await this.passwordHasher.hash(password),
     };
 
-    const newUser = await this.usersRepository.createUserWithJobId(userData);
-
-    this.emailService
-      .sendEmail({
-        email: newUser.email!,
-        subject: 'Welcome to Backend API!',
-        message:
-          'Your account has been successfully created!\nThank you for joining us.',
-      })
-      .catch((err: Error) =>
-        this.logger.error('Email sending failed', { error: err.message }),
-      );
+    const newUser = await this.usersRepository
+      .createUserWithJobId(userData, (manager, created) =>
+        this.outbox.add(manager, userCreatedMessage(created.id)),
+      )
+      .catch((error: unknown) => {
+        // A concurrent request can take the email between the check above and the insert.
+        if (this.usersRepository.violatedUniqueProperty(error) === 'email') {
+          throw new BadRequestException(t('errors.user.emailExists'));
+        }
+        throw error;
+      });
+    this.outbox.notify();
 
     this.logger.info('User created', {
       userId: newUser.id,
@@ -139,22 +164,11 @@ export class UsersService {
     requesterRole: string,
     requesterCompanyId: string | null | undefined,
   ): Promise<UserResponseDto> {
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
-    }
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findScopedUser(
+      id,
+      requesterRole,
+      requesterCompanyId,
+    );
 
     this.logger.info('Fetched user', { id });
 
@@ -166,29 +180,24 @@ export class UsersService {
   async updateUserRole(
     id: string,
     updateUserDto: UpdateUserDto,
-    requesterRole: string,
-    requesterCompanyId: string | null | undefined,
+    requester: UserManagementRequester,
   ): Promise<UserResponseDto> {
     if (!updateUserDto.role) {
-      throw new BadRequestException('Role is required');
+      throw new BadRequestException(t('errors.user.roleRequired'));
     }
 
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
+    if (
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'grantRole',
+        requester,
+        updateUserDto.role,
+      ))
+    ) {
+      throw new ForbiddenException(t('errors.user.onlySuperAdminAssignsAdmin'));
     }
 
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findManageableUser(id, requester);
 
     user.role = updateUserDto.role;
     const updatedUser = await this.usersRepository.getRepository().save(user);
@@ -201,57 +210,81 @@ export class UsersService {
 
   async deactivateUser(
     id: string,
-    requesterRole: string,
-    requesterCompanyId: string | null | undefined,
+    requester: UserManagementRequester,
   ): Promise<void> {
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
-    }
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findManageableUser(id, requester);
 
     user.active = false;
     await this.usersRepository.getRepository().save(user);
+    await this.tokenService.revokeAll(user.id);
+    this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('User deactivated', { id });
   }
 
   async activateUser(
     id: string,
-    requesterRole: string,
-    requesterCompanyId: string | null | undefined,
+    requester: UserManagementRequester,
   ): Promise<void> {
-    const isGlobal = isGlobalRole(requesterRole);
-
-    let user: User | null;
-    if (isGlobal) {
-      user = await this.usersRepository.findOne(id);
-    } else {
-      const whereCondition: FindOptionsWhere<User> = {
-        id,
-        companyId: requesterCompanyId ?? undefined,
-      };
-      user = await this.usersRepository.findOneByCondition(whereCondition);
-    }
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const user = await this.findManageableUser(id, requester);
 
     user.active = true;
     await this.usersRepository.getRepository().save(user);
 
     this.logger.info('User activated', { id });
+  }
+
+  private async findScopedUser(
+    id: string,
+    requesterRole: string,
+    requesterCompanyId: string | null | undefined,
+  ): Promise<User> {
+    let user: User | null;
+    if (isGlobalRole(requesterRole)) {
+      user = await this.usersRepository.findOne(id);
+    } else {
+      if (!requesterCompanyId) {
+        throw new ForbiddenException(t('errors.user.companyContextMissing'));
+      }
+      const whereCondition: FindOptionsWhere<User> = {
+        id,
+        companyId: requesterCompanyId,
+      };
+      user = await this.usersRepository.findOneByCondition(whereCondition);
+    }
+
+    if (!user) {
+      throw new NotFoundException(t('errors.user.notFound'));
+    }
+
+    return user;
+  }
+
+  private async findManageableUser(
+    id: string,
+    requester: UserManagementRequester,
+  ): Promise<User> {
+    const user = await this.findScopedUser(
+      id,
+      requester.role,
+      requester.companyId,
+    );
+
+    if (
+      !(await this.authorization.can(
+        UserManagementPolicy,
+        'manage',
+        requester,
+        user,
+      ))
+    ) {
+      throw new ForbiddenException(
+        user.id === requester.id
+          ? t('errors.user.cannotChangeOwnAccount')
+          : t('errors.user.onlySuperAdminManagesAdmins'),
+      );
+    }
+
+    return user;
   }
 }

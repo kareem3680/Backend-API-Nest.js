@@ -1,44 +1,28 @@
 import { NestFactory } from '@nestjs/core';
-import { ConfigService } from '@nestjs/config';
-import { AppModule } from './app.module';
-import { DataSource } from 'typeorm';
-import { User } from './modules/identity/entities/user.entity';
-import { seedConfig } from './config/seed.config';
-import { LoggerService } from './common/utils/logger.util';
+import { SeedModule } from './database/seeds/seed.module.js';
+import { SuperAdminSeeder } from './database/seeds/super-admin.seeder.js';
+import { LoggerService } from './common/utils/logger.util.js';
 
 const logger = new LoggerService('Seed');
 
 async function seed(): Promise<void> {
-  const app = await NestFactory.createApplicationContext(AppModule);
-  const configService = app.get(ConfigService);
-  const dataSource = app.get(DataSource);
-  const config = seedConfig(configService);
-
-  const userRepository = dataSource.getRepository(User);
-
-  const existingSuperAdmin = await userRepository.findOne({
-    where: { role: 'super-admin' },
+  const app = await NestFactory.createApplicationContext(SeedModule, {
+    logger: ['error', 'warn'],
   });
-
-  if (!existingSuperAdmin) {
-    const superAdmin = userRepository.create({
-      name: config.superAdminName,
-      email: config.superAdminEmail,
-      password: config.superAdminPassword,
-      role: 'super-admin',
-      active: true,
-    });
-
-    await userRepository.save(superAdmin);
-    logger.info(`Super Admin created: ${config.superAdminEmail}`);
-  } else {
-    logger.info('Super Admin already exists');
+  try {
+    const { status, userId } = await app.get(SuperAdminSeeder).run();
+    logger.info(
+      status === 'created'
+        ? 'Super admin created'
+        : 'Super admin already exists, left unchanged',
+      { userId },
+    );
+  } finally {
+    await app.close();
   }
-
-  await app.close();
 }
 
 seed().catch((error: Error) => {
   logger.error(`Seed failed: ${error.message}`, { stack: error.stack });
-  process.exit(1);
+  process.exitCode = 1;
 });

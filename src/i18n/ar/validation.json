@@ -1,0 +1,18 @@
+{
+  "passwordStrength": "يجب أن تحتوي كلمة المرور على حرف واحد ورقم واحد على الأقل",
+  "resetCodeFormat": "يجب أن يكون resetCode رمزًا من 6 أرقام",
+  "whitelistValidation": "الحقل {property} غير مسموح به",
+  "isString": "يجب أن يكون {property} نصًا",
+  "isEmail": "يجب أن يكون {property} بريدًا إلكترونيًا صالحًا",
+  "isIn": "يجب أن تكون قيمة {property} إحدى القيم التالية: {constraint1}",
+  "isInt": "يجب أن يكون {property} عددًا صحيحًا",
+  "isNotEmpty": "يجب ألا يكون {property} فارغًا",
+  "isUuid": "يجب أن يكون {property} معرّف UUID",
+  "isArray": "يجب أن يكون {property} مصفوفة",
+  "isDateString": "يجب أن يكون {property} تاريخًا بصيغة ISO 8601",
+  "matches": "يجب أن تطابق قيمة {property} الصيغة {constraint1}",
+  "min": "يجب ألا يقل {property} عن {constraint1}",
+  "max": "يجب ألا يزيد {property} عن {constraint1}",
+  "minLength": "يجب ألا يقل طول {property} عن {constraint1} أحرف",
+  "maxLength": "يجب ألا يزيد طول {property} عن {constraint1} حرفًا"
+}

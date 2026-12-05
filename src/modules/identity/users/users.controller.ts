@@ -6,59 +6,62 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { UserResponseDto } from './dto/user-response.dto';
-import { Roles } from '../../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../../common/guards/roles.guard';
-import { CompanyContextGuard } from '../../../common/guards/company-context.guard';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import type { Request } from '../../../common/interfaces/request.interface';
+import { t } from '@nestjs/i18n';
+import { UsersService, UserManagementRequester } from './users.service.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { UserResponseDto } from './dto/user-response.dto.js';
+import { Can } from '@nestjs/authorization';
+import { UserManagementPolicy } from './policies/user-management.policy.js';
+import { companyContextOf } from '../../../common/utils/company-context.util.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('admin-dashboard')
-@UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)
+@Can(UserManagementPolicy, 'access')
 export class UsersController {
   constructor(private usersService: UsersService) {}
 
   @Get()
-  @Roles('super-admin', 'admin')
   async getUsers(
     @Req() req: Request,
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<UserResponseDto>> {
-    return this.usersService.getUsers(req.user!.role, req.companyId, query);
+    return this.usersService.getUsers(
+      req.user!.role,
+      companyContextOf(req.user!),
+      query,
+    );
   }
 
   @Post()
-  @Roles('super-admin', 'admin')
   async createUser(
     @Req() req: Request,
     @Body() createUserDto: CreateUserDto,
   ): Promise<UserResponseDto> {
     return this.usersService.createUser(
       req.user!.role,
-      req.companyId,
+      companyContextOf(req.user!),
       createUserDto,
     );
   }
 
   @Get(':id')
-  @Roles('super-admin', 'admin')
   async getUser(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<UserResponseDto> {
-    return this.usersService.getUser(id, req.user!.role, req.companyId);
+    return this.usersService.getUser(
+      id,
+      req.user!.role,
+      companyContextOf(req.user!),
+    );
   }
 
   @Patch(':id')
-  @Roles('super-admin', 'admin')
   async updateUser(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
@@ -67,28 +70,33 @@ export class UsersController {
     return this.usersService.updateUserRole(
       id,
       updateUserDto,
-      req.user!.role,
-      req.companyId,
+      this.toRequester(req),
     );
   }
 
   @Patch('deactivate/:id')
-  @Roles('super-admin', 'admin')
   async deactivateUser(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ message: string }> {
-    await this.usersService.deactivateUser(id, req.user!.role, req.companyId);
-    return { message: 'User deactivated successfully' };
+    await this.usersService.deactivateUser(id, this.toRequester(req));
+    return { message: t('messages.user.deactivated') };
   }
 
   @Patch('activate/:id')
-  @Roles('super-admin', 'admin')
   async activateUser(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ message: string }> {
-    await this.usersService.activateUser(id, req.user!.role, req.companyId);
-    return { message: 'User activated successfully' };
+    await this.usersService.activateUser(id, this.toRequester(req));
+    return { message: t('messages.user.activated') };
+  }
+
+  private toRequester(req: Request): UserManagementRequester {
+    return {
+      id: req.user!.id,
+      role: req.user!.role,
+      companyId: companyContextOf(req.user!),
+    };
   }
 }

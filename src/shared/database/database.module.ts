@@ -1,7 +1,7 @@
 import { Module, Global } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { typeOrmConfig } from '../../config/database.config';
+import { typeOrmConfig } from '../../config/database.config.js';
 
 @Global()
 @Module({

@@ -7,7 +7,8 @@ import {
   Matches,
   IsIn,
 } from 'class-validator';
-import { USER_ROLES, UserRole } from '../../../../common/constants';
+import { i18nValidationMessage } from '@nestjs/i18n';
+import { USER_ROLES, UserRole } from '../../../../common/constants/index.js';
 
 export class CreateUserDto {
   @IsString()
@@ -32,7 +33,7 @@ export class CreateUserDto {
   @IsString()
   @MinLength(5)
   @Matches(/(?=.*[a-zA-Z])(?=.*\d)/, {
-    message: 'Password must contain at least one letter and one number',
+    message: i18nValidationMessage('validation.passwordStrength'),
   })
   password!: string;
 

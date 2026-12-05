@@ -1,21 +1,30 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 import {
   Injectable,
   NotFoundException,
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import * as crypto from 'crypto';
-import * as bcrypt from 'bcryptjs';
-import ms from 'ms';
-import { User } from '../entities/user.entity';
-import { EmailService } from '../../../shared/email/email.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { jwtConfig } from '../../../config/jwt.config';
+import { PasswordHasher } from '@nestjs/authentication';
+import { Outbox } from '@nestjs/outbox';
+import { EntityManager, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { User } from '../entities/user.entity.js';
+import { PasswordResetCode } from '../entities/password-reset-code.entity.js';
+import { PasswordResetRequest } from '../entities/password-reset-request.entity.js';
+import { AuthService, IssuedTokens } from '../auth/auth.service.js';
+import { CacheService } from '../../../shared/cache/cache.service.js';
+import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { matchesSha256Hex } from '../../../common/utils/token-hash.util.js';
+import { RESET_CODE_TTL_MS, resetAttemptsKey } from './password.constants.js';
+import { supportedLocaleOr } from '../../../i18n/i18n.constants.js';
+import { resetCodeRequestedMessage } from './consumers/reset-code-email.consumer.js';
+
+const RESEND_COOLDOWN_MS = 2 * 60 * 1000;
+const REQUEST_WINDOW_MS = 60 * 60 * 1000;
+const MAX_REQUESTS_PER_HOUR = 5;
+const MAX_VERIFY_ATTEMPTS = 5;
 
 @Injectable()
 export class PasswordService {
@@ -24,194 +33,125 @@ export class PasswordService {
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
-    private emailService: EmailService,
-    private jwtService: JwtService,
-    private configService: ConfigService,
+    @InjectRepository(PasswordResetCode)
+    private resetCodes: Repository<PasswordResetCode>,
+    private outbox: Outbox<EntityManager>,
+    private cacheService: CacheService,
+    private socketGateway: SocketGateway,
+    private authService: AuthService,
+    private passwordHasher: PasswordHasher,
   ) {}
 
-  async sendResetCode(email: string): Promise<void> {
+  async sendResetCode(email: string, locale?: string): Promise<void> {
     const user = await this.userRepository.findOne({ where: { email } });
     if (!user) {
-      throw new NotFoundException(`No user found with this email: ${email}`);
+      return;
     }
 
-    const now = Date.now();
-    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const hashed = crypto.createHash('sha256').update(resetCode).digest('hex');
-
-    user.passwordResetCode = hashed;
-    user.passwordResetCodeExpiresAt = new Date(now + 10 * 60 * 1000);
-    user.passwordResetCodeVerified = false;
-    user.lastResetCodeSentAt = new Date(now);
-
-    const requests = user.resetCodeRequests || [];
-    requests.push(new Date(now));
-    user.resetCodeRequests = requests;
-
-    await this.userRepository.save(user);
-
-    try {
-      await this.emailService.sendEmail({
-        email: user.email!,
-        subject: 'Reset your password',
-        message: `Hello ${user.name}, your reset code is ${resetCode}. It expires in 10 minutes.`,
-      });
-      this.logger.info('Reset code sent successfully', { email });
-    } catch {
-      user.passwordResetCode = null;
-      user.passwordResetCodeExpiresAt = null;
-      user.passwordResetCodeVerified = null;
-      await this.userRepository.save(user);
-      throw new BadRequestException('Failed to send reset email');
-    }
+    await this.requestResetCode(user, false, locale);
   }
 
-  async resendResetCode(email: string): Promise<void> {
+  async resendResetCode(email: string, locale?: string): Promise<void> {
     const user = await this.userRepository.findOne({ where: { email } });
-    if (!user) {
-      throw new NotFoundException(`No user found with this email: ${email}`);
+    if (!user || !(await this.resetCodes.existsBy({ userId: user.id }))) {
+      return;
     }
 
-    const now = Date.now();
+    await this.requestResetCode(user, true, locale);
+  }
 
-    if (!user.passwordResetCode || !user.passwordResetCodeExpiresAt) {
-      throw new BadRequestException(
-        "You haven't requested a reset code yet. Please request a code first.",
-      );
+  async verifyResetCode(email: string, code: string): Promise<void> {
+    const user = await this.userRepository.findOne({ where: { email } });
+    const pending =
+      user && (await this.resetCodes.findOneBy({ userId: user.id }));
+
+    if (!user || !pending || this.isResetCodeExpired(pending)) {
+      throw new UnauthorizedException(t('errors.password.invalidCode'));
     }
 
-    if (
-      user.lastResetCodeSentAt &&
-      now - user.lastResetCodeSentAt.getTime() < 2 * 60 * 1000
-    ) {
-      const wait = Math.ceil(
-        (2 * 60 * 1000 - (now - user.lastResetCodeSentAt.getTime())) / 1000,
-      );
-      throw new BadRequestException(
-        `Please wait ${wait} seconds before requesting a new code`,
-      );
-    }
-
-    const oneHourAgo = now - 60 * 60 * 1000;
-    const recentRequests = (user.resetCodeRequests || []).filter(
-      (t) => t.getTime() > oneHourAgo,
+    const attemptsKey = resetAttemptsKey(user.id);
+    // Every attempt is counted before the code is compared, atomically, so concurrent guesses
+    // cannot pass the limit. Fails closed: without Redis no code is checked.
+    const attempt = await this.cacheService.incrementOrFail(
+      attemptsKey,
+      RESET_CODE_TTL_MS / 1000,
     );
 
-    if (recentRequests.length >= 5) {
-      throw new BadRequestException(
-        'You have reached the limit reset code requests, try again later',
-      );
-    }
-
-    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const hashed = crypto.createHash('sha256').update(resetCode).digest('hex');
-
-    user.passwordResetCode = hashed;
-    user.passwordResetCodeExpiresAt = new Date(now + 10 * 60 * 1000);
-    user.passwordResetCodeVerified = false;
-    user.lastResetCodeSentAt = new Date(now);
-
-    const requests = user.resetCodeRequests || [];
-    requests.push(new Date(now));
-    user.resetCodeRequests = requests;
-
-    await this.userRepository.save(user);
-
-    try {
-      await this.emailService.sendEmail({
-        email: user.email!,
-        subject: 'Reset your password (Resent Code)',
-        message: `Hello ${user.name}, your new reset code is ${resetCode}. It expires in 10 minutes.`,
-      });
-      this.logger.info('Reset code resent successfully', { email });
-    } catch {
-      throw new BadRequestException('Failed to resend reset email');
-    }
-  }
-
-  async verifyResetCode(code: string): Promise<void> {
-    const hashed = crypto.createHash('sha256').update(code).digest('hex');
-
-    const user = await this.userRepository.findOne({
-      where: {
-        passwordResetCode: hashed,
-      },
-    });
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid or expired reset code');
-    }
-
     if (
-      user.passwordResetCodeExpiresAt &&
-      user.passwordResetCodeExpiresAt.getTime() < Date.now()
+      attempt > MAX_VERIFY_ATTEMPTS ||
+      !matchesSha256Hex(code, pending.codeHash)
     ) {
-      throw new UnauthorizedException('Invalid or expired reset code');
+      if (attempt >= MAX_VERIFY_ATTEMPTS) {
+        // Only the code that was guessed at: a new one issued meanwhile stays valid.
+        await this.resetCodes.delete({
+          userId: user.id,
+          codeHash: pending.codeHash,
+        });
+        await this.cacheService.deleteCounter(attemptsKey);
+        this.logger.warn('Reset code invalidated after failed attempts', {
+          userId: user.id,
+        });
+      }
+      throw new UnauthorizedException(t('errors.password.invalidCode'));
     }
 
-    user.passwordResetCodeVerified = true;
-    await this.userRepository.save(user);
+    const verified = await this.resetCodes.update(
+      {
+        userId: user.id,
+        codeHash: pending.codeHash,
+        expiresAt: MoreThan(new Date()),
+      },
+      { verified: true },
+    );
+    if (!verified.affected) {
+      throw new UnauthorizedException(t('errors.password.invalidCode'));
+    }
+    await this.cacheService.deleteCounter(attemptsKey);
 
-    this.logger.info('Reset code verified successfully', { email: user.email });
+    this.logger.info('Reset code verified successfully', { userId: user.id });
   }
 
   async resetPassword(
     email: string,
     newPassword: string,
     confirmNewPassword: string,
-  ): Promise<{ accessToken: string; refreshToken: string }> {
+  ): Promise<IssuedTokens> {
     if (newPassword !== confirmNewPassword) {
-      throw new BadRequestException('Passwords do not match');
+      throw new BadRequestException(t('errors.password.mismatch'));
     }
 
     const user = await this.userRepository.findOne({ where: { email } });
-    if (!user) {
-      throw new NotFoundException(`No user found with this email: ${email}`);
+    const pending =
+      user && (await this.resetCodes.findOneBy({ userId: user.id }));
+    if (!user || !pending?.verified || this.isResetCodeExpired(pending)) {
+      throw new BadRequestException(t('errors.password.notVerified'));
     }
 
-    if (!user.passwordResetCodeVerified) {
-      throw new BadRequestException('Reset code is not verified');
-    }
-
-    user.password = newPassword;
-    user.passwordResetCode = null;
-    user.passwordResetCodeExpiresAt = null;
-    user.passwordResetCodeVerified = null;
-    user.changedPasswordAt = new Date();
-
-    const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.accessExpiresIn as ms.StringValue);
-    const refreshExpiresInSeconds = ms(
-      config.refreshExpiresIn as ms.StringValue,
-    );
-
-    const accessToken = this.jwtService.sign(
-      {
+    const password = await this.passwordHasher.hash(newPassword);
+    await this.userRepository.manager.transaction(async (manager) => {
+      // Consuming the verified code is the check: two concurrent resets can't both use it.
+      const consumed = await manager.delete(PasswordResetCode, {
         userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
-    );
+        codeHash: pending.codeHash,
+        verified: true,
+        expiresAt: MoreThan(new Date()),
+      });
+      if (!consumed.affected) {
+        throw new BadRequestException(t('errors.password.notVerified'));
+      }
+      await manager.update(
+        User,
+        { id: user.id },
+        { password, changedPasswordAt: new Date() },
+      );
+    });
 
-    const refreshToken = this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(refreshExpiresInSeconds / 1000) },
-    );
+    const tokens = await this.authService.reissueTokens(user);
+    this.socketGateway.disconnectUser(user.id);
 
-    const hashedRefresh = await bcrypt.hash(refreshToken, 12);
-    user.refreshToken = hashedRefresh;
-    user.refreshTokenExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    this.logger.info('Password reset successful', { userId: user.id });
 
-    await this.userRepository.save(user);
-
-    this.logger.info('Password reset successful', { email });
-
-    return { accessToken, refreshToken };
+    return tokens;
   }
 
   async updateMyPassword(
@@ -225,66 +165,41 @@ export class PasswordService {
     refreshToken: string;
   }> {
     if (newPassword !== newPasswordConfirm) {
-      throw new BadRequestException('New passwords do not match');
+      throw new BadRequestException(t('errors.password.newMismatch'));
     }
 
     const user = await this.userRepository.findOne({
       where: { id: userId },
-      select: [
-        'id',
-        'name',
-        'email',
-        'password',
-        'role',
-        'companyId',
-        'active',
-        'refreshToken',
-        'refreshTokenExpires',
-        'changedPasswordAt',
-      ],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        password: true,
+        role: true,
+        companyId: true,
+        active: true,
+        changedPasswordAt: true,
+      },
     });
 
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException(t('errors.password.userNotFound'));
     }
 
-    const isMatch = await user.comparePassword(currentPassword);
+    const isMatch = await this.authService.verifyPassword(
+      user,
+      currentPassword,
+    );
     if (!isMatch) {
-      throw new UnauthorizedException('Current password is invalid');
+      throw new UnauthorizedException(t('errors.password.currentInvalid'));
     }
 
-    user.password = newPassword;
+    user.password = await this.passwordHasher.hash(newPassword);
     user.changedPasswordAt = new Date();
-
-    const config = jwtConfig(this.configService);
-    const expiresInSeconds = ms(config.accessExpiresIn as ms.StringValue);
-    const refreshExpiresInSeconds = ms(
-      config.refreshExpiresIn as ms.StringValue,
-    );
-
-    const accessToken = this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(expiresInSeconds / 1000) },
-    );
-
-    const refreshToken = this.jwtService.sign(
-      {
-        userId: user.id,
-        companyId: user.companyId,
-        role: user.role,
-      },
-      { expiresIn: Math.floor(refreshExpiresInSeconds / 1000) },
-    );
-
-    const hashedRefresh = await bcrypt.hash(refreshToken, 12);
-    user.refreshToken = hashedRefresh;
-    user.refreshTokenExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
     await this.userRepository.save(user);
+
+    const tokens = await this.authService.reissueTokens(user);
+    this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('Password updated successfully', { userId: user.id });
 
@@ -295,8 +210,70 @@ export class PasswordService {
         email: user.email,
         role: user.role,
       },
-      accessToken,
-      refreshToken,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
     };
+  }
+
+  // The email goes out from the outbox, so known and unknown addresses answer equally fast.
+  private async requestResetCode(
+    user: User,
+    resent: boolean,
+    locale: string | undefined,
+  ): Promise<void> {
+    const queued = await this.userRepository.manager.transaction(
+      async (manager) => {
+        // Locked, so concurrent requests see each other's throttle state.
+        const locked = await manager.findOne(User, {
+          where: { id: user.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) {
+          return false;
+        }
+
+        const now = Date.now();
+        const windowStart = new Date(now - REQUEST_WINDOW_MS);
+        const recentRequests = await manager.find(PasswordResetRequest, {
+          where: { userId: user.id, requestedAt: MoreThan(windowStart) },
+          select: { requestedAt: true },
+        });
+        const inCooldown = recentRequests.some(
+          ({ requestedAt }) => now - requestedAt.getTime() < RESEND_COOLDOWN_MS,
+        );
+        if (inCooldown || recentRequests.length >= MAX_REQUESTS_PER_HOUR) {
+          return false;
+        }
+
+        await manager.delete(PasswordResetRequest, {
+          userId: user.id,
+          requestedAt: LessThanOrEqual(windowStart),
+        });
+        await manager.insert(PasswordResetRequest, {
+          userId: user.id,
+          requestedAt: new Date(now),
+        });
+        await this.outbox.add(
+          manager,
+          resetCodeRequestedMessage({
+            userId: user.id,
+            resent,
+            locale: supportedLocaleOr(locale),
+          }),
+        );
+        return true;
+      },
+    );
+
+    if (!queued) {
+      this.logger.warn('Reset code request throttled', { userId: user.id });
+      return;
+    }
+    this.outbox.notify();
+    this.logger.info('Reset code requested', { userId: user.id });
+  }
+
+  private isResetCodeExpired(pending: PasswordResetCode): boolean {
+    return pending.expiresAt.getTime() < Date.now();
   }
 }

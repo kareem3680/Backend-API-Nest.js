@@ -1,26 +1,44 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
-import { User } from '../../entities/user.entity';
-import { BaseRepository } from '../../../../shared/database/base.repository';
-import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto';
-import { UserResponseDto } from '../dto/user-response.dto';
+import { Repository, DataSource, EntityManager, In } from 'typeorm';
+import { User } from '../../entities/user.entity.js';
+import { UserFcmToken } from '../../entities/user-fcm-token.entity.js';
+import { Company } from '../../entities/company.entity.js';
+import { BaseRepository } from '../../../../shared/database/base.repository.js';
+import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
+import { UserResponseDto } from '../dto/user-response.dto.js';
+import type { UserTokenInfo } from '../../../../shared/push/interfaces/push.interface.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
   constructor(
     @InjectRepository(User)
     repository: Repository<User>,
+    @InjectRepository(UserFcmToken)
+    private readonly fcmTokens: Repository<UserFcmToken>,
     private dataSource: DataSource,
   ) {
     super(repository);
   }
 
-  async createUserWithJobId(userData: Partial<User>): Promise<User> {
+  async createUserWithJobId(
+    userData: Partial<User>,
+    inTransaction?: (manager: EntityManager, user: User) => unknown,
+  ): Promise<User> {
     return this.dataSource.transaction(async (manager) => {
       let jobId: number | null = null;
 
       if (userData.companyId) {
+        // Serializes job id allocation per company and blocks adding users to a suspended one.
+        const company = await manager.findOne(Company, {
+          where: { id: userData.companyId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!company?.active) {
+          throw new BadRequestException(t('errors.user.companyUnavailable'));
+        }
+
         const result = await manager
           .createQueryBuilder()
           .select('MAX(user.jobId)', 'max')
@@ -38,7 +56,16 @@ export class UsersRepository extends BaseRepository<User> {
         jobId,
       });
 
-      return manager.save(user);
+      const saved = await manager.save(user);
+      await inTransaction?.(manager, saved);
+      return saved;
+    });
+  }
+
+  async findWithCompany(id: string): Promise<User | null> {
+    return this.repository.findOne({
+      where: { id },
+      relations: { company: true },
     });
   }
 
@@ -49,32 +76,55 @@ export class UsersRepository extends BaseRepository<User> {
   async findByEmailWithPassword(email: string): Promise<User | null> {
     return this.repository.findOne({
       where: { email },
-      select: [
-        'id',
-        'name',
-        'email',
-        'password',
-        'role',
-        'companyId',
-        'active',
-        'fcmTokens',
-        'refreshToken',
-        'refreshTokenExpires',
-        'changedPasswordAt',
-        'jobId',
-      ],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        password: true,
+        role: true,
+        companyId: true,
+        active: true,
+        changedPasswordAt: true,
+        jobId: true,
+        company: { id: true, active: true },
+      },
+      relations: { company: true },
     });
   }
 
-  async updateRefreshToken(
-    userId: string,
-    refreshToken: string | null,
-    expiresAt: Date | null,
-  ): Promise<void> {
-    await this.repository.update(userId, {
-      refreshToken,
-      refreshTokenExpires: expiresAt,
+  /** Gives the device token to this user, taking it from any other account. */
+  async assignFcmToken(userId: string, token: string): Promise<void> {
+    await this.fcmTokens
+      .createQueryBuilder()
+      .insert()
+      .values({ token, userId })
+      .orUpdate(['user_id', 'created_at'], ['token'])
+      .execute();
+  }
+
+  async removeFcmTokens(userId: string, tokens: string[]): Promise<void> {
+    await this.fcmTokens.delete({ userId, token: In(tokens) });
+  }
+
+  async removeAllFcmTokens(userId: string): Promise<void> {
+    await this.fcmTokens.delete({ userId });
+  }
+
+  async findPushRecipients(userIds: string[]): Promise<UserTokenInfo[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const rows = await this.fcmTokens.find({
+      where: { userId: In(userIds) },
+      select: { userId: true, token: true },
     });
+    const tokensByUser = new Map<string, string[]>(
+      userIds.map((id) => [id, []]),
+    );
+    for (const row of rows) {
+      tokensByUser.get(row.userId)?.push(row.token);
+    }
+    return [...tokensByUser].map(([id, fcmTokens]) => ({ id, fcmTokens }));
   }
 
   async countByCompany(companyId: string): Promise<number> {

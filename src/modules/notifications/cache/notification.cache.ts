@@ -1,8 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { CacheService } from '../../../shared/cache/cache.service';
-import { LoggerService } from '../../../common/utils/logger.util';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import { NotificationResponseDto } from '../dto/notification-response.dto';
+import { randomUUID } from 'crypto';
+import { CacheService } from '../../../shared/cache/cache.service.js';
+import { LoggerService } from '../../../common/utils/logger.util.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import { NotificationResponseDto } from '../dto/notification-response.dto.js';
+import { NotificationRecipient } from '../interfaces/notification-recipient.interface.js';
+
+// Must outlive every entry cached under a version, so an expired version never resurrects stale entries.
+const VERSION_TTL_SECONDS = 3600;
+const GLOBAL_VERSION_KEY = 'notifications:version:global';
 
 @Injectable()
 export class NotificationCache {
@@ -10,10 +16,39 @@ export class NotificationCache {
 
   constructor(private cacheService: CacheService) {}
 
-  private buildUserNotificationsKey(
-    userId: string,
+  private userVersionKey(userId: string): string {
+    return `notifications:version:user:${userId}`;
+  }
+
+  private companyVersionKey(companyId: string): string {
+    return `notifications:version:company:${companyId}`;
+  }
+
+  private async buildScope(recipient: NotificationRecipient): Promise<string> {
+    const [userVersion, companyVersion, globalVersion] = await Promise.all([
+      this.cacheService.get<string>(this.userVersionKey(recipient.userId)),
+      recipient.companyId
+        ? this.cacheService.get<string>(
+            this.companyVersionKey(recipient.companyId),
+          )
+        : null,
+      this.cacheService.get<string>(GLOBAL_VERSION_KEY),
+    ]);
+
+    return [
+      recipient.userId,
+      recipient.role,
+      recipient.companyId ?? 'global',
+      userVersion ?? '0',
+      companyVersion ?? '0',
+      globalVersion ?? '0',
+    ].join(':');
+  }
+
+  private async buildUserNotificationsKey(
+    recipient: NotificationRecipient,
     query: Record<string, unknown>,
-  ): string {
+  ): Promise<string> {
     const sortedQuery = Object.keys(query)
       .sort()
       .reduce(
@@ -24,79 +59,116 @@ export class NotificationCache {
         {} as Record<string, unknown>,
       );
 
-    return `notifications:user:${userId}:${JSON.stringify(sortedQuery)}`;
+    return `notifications:user:${await this.buildScope(recipient)}:${JSON.stringify(sortedQuery)}`;
   }
 
-  private buildUnreadCountKey(userId: string): string {
-    return `notifications:unread:${userId}`;
+  private async buildUnreadCountKey(
+    recipient: NotificationRecipient,
+  ): Promise<string> {
+    return `notifications:unread:${await this.buildScope(recipient)}`;
   }
 
   async getUserNotifications(
-    userId: string,
+    recipient: NotificationRecipient,
     query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<NotificationResponseDto> | null> {
-    const cacheKey = this.buildUserNotificationsKey(userId, query);
+    const cacheKey = await this.buildUserNotificationsKey(recipient, query);
     const cached =
       await this.cacheService.get<
         PaginatedResponseDto<NotificationResponseDto>
       >(cacheKey);
 
     if (cached) {
-      this.logger.debug('Cache HIT for user notifications', { userId });
+      this.logger.debug('Cache HIT for user notifications', {
+        userId: recipient.userId,
+      });
       return cached;
     }
 
-    this.logger.debug('Cache MISS for user notifications', { userId });
+    this.logger.debug('Cache MISS for user notifications', {
+      userId: recipient.userId,
+    });
     return null;
   }
 
   async setUserNotifications(
-    userId: string,
+    recipient: NotificationRecipient,
     query: Record<string, unknown>,
     value: PaginatedResponseDto<NotificationResponseDto>,
     ttl: number = 300,
   ): Promise<void> {
-    const cacheKey = this.buildUserNotificationsKey(userId, query);
+    const cacheKey = await this.buildUserNotificationsKey(recipient, query);
     await this.cacheService.set(cacheKey, value, ttl);
-    this.logger.debug('Cache SET for user notifications', { userId, ttl });
+    this.logger.debug('Cache SET for user notifications', {
+      userId: recipient.userId,
+      ttl,
+    });
   }
 
-  async getUnreadCount(userId: string): Promise<number | null> {
-    const cacheKey = this.buildUnreadCountKey(userId);
+  async getUnreadCount(
+    recipient: NotificationRecipient,
+  ): Promise<number | null> {
+    const cacheKey = await this.buildUnreadCountKey(recipient);
     const cached = await this.cacheService.get<number>(cacheKey);
 
     if (cached !== null) {
-      this.logger.debug('Cache HIT for unread count', { userId });
+      this.logger.debug('Cache HIT for unread count', {
+        userId: recipient.userId,
+      });
       return cached;
     }
 
-    this.logger.debug('Cache MISS for unread count', { userId });
+    this.logger.debug('Cache MISS for unread count', {
+      userId: recipient.userId,
+    });
     return null;
   }
 
   async setUnreadCount(
-    userId: string,
+    recipient: NotificationRecipient,
     count: number,
     ttl: number = 60,
   ): Promise<void> {
-    const cacheKey = this.buildUnreadCountKey(userId);
+    const cacheKey = await this.buildUnreadCountKey(recipient);
     await this.cacheService.set(cacheKey, count, ttl);
-    this.logger.debug('Cache SET for unread count', { userId, ttl });
+    this.logger.debug('Cache SET for unread count', {
+      userId: recipient.userId,
+      ttl,
+    });
   }
 
-  async invalidateUserNotifications(userId: string): Promise<void> {
-    await this.cacheService.del(`notifications:user:${userId}:*`);
-    this.logger.debug('Invalidated user notifications cache', { userId });
+  async invalidateUsers(userIds: string[]): Promise<void> {
+    await Promise.all(
+      [...new Set(userIds)].map((userId) =>
+        this.cacheService.set(
+          this.userVersionKey(userId),
+          randomUUID(),
+          VERSION_TTL_SECONDS,
+        ),
+      ),
+    );
+    this.logger.debug('Invalidated notification cache for users', {
+      count: userIds.length,
+    });
   }
 
-  async invalidateUnreadCount(userId: string): Promise<void> {
-    await this.cacheService.del(this.buildUnreadCountKey(userId));
-    this.logger.debug('Invalidated unread count cache', { userId });
+  async invalidateAll(): Promise<void> {
+    await this.cacheService.set(
+      GLOBAL_VERSION_KEY,
+      randomUUID(),
+      VERSION_TTL_SECONDS,
+    );
+    this.logger.debug('Invalidated the whole notification cache');
   }
 
-  async invalidateAll(userId: string): Promise<void> {
-    await this.invalidateUnreadCount(userId);
-    await this.invalidateUserNotifications(userId);
-    this.logger.debug('Invalidated all cache for user', { userId });
+  async invalidateCompany(companyId: string): Promise<void> {
+    await this.cacheService.set(
+      this.companyVersionKey(companyId),
+      randomUUID(),
+      VERSION_TTL_SECONDS,
+    );
+    this.logger.debug('Invalidated notification cache for company', {
+      companyId,
+    });
   }
 }

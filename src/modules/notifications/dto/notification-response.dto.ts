@@ -1,5 +1,5 @@
 import { Expose, Transform } from 'class-transformer';
-import { Notification } from '../entities/notification.entity';
+import { Notification } from '../entities/notification.entity.js';
 
 export class NotificationResponseDto {
   @Expose()
@@ -33,7 +33,9 @@ export class NotificationResponseDto {
   @Transform(({ obj }: { obj: Notification }) => obj.toUser)
   toUser!: string[];
 
+  /** The reader's read state; a notification just created is unread. */
   @Expose()
+  @Transform(({ value }: { value?: string }) => value ?? 'unread')
   status!: string;
 
   @Expose()

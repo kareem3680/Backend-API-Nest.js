@@ -1,16 +1,30 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { t } from '@nestjs/i18n';
+import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
-import { NotificationsRepository } from './repository/notifications.repository';
-import { NotificationCache } from './cache/notification.cache';
-import { CreateNotificationDto } from './dto/create-notification.dto';
-import { NotificationResponseDto } from './dto/notification-response.dto';
-import { PaginationDto } from '../../common/dto/pagination.dto';
-import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto';
-import { SocketGateway } from '../../shared/socket/socket.gateway';
-import { FcmService } from '../../shared/fcm/fcm.service';
-import { LoggerService } from '../../common/utils/logger.util';
-import { UsersRepository } from '../identity/users/repository/users.repository';
-import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants';
+import type { EntityManager } from 'typeorm';
+import {
+  NotificationsRepository,
+  type NotificationTargets,
+} from './repository/notifications.repository.js';
+import { Notification } from './entities/notification.entity.js';
+import { NotificationCache } from './cache/notification.cache.js';
+import { CreateNotificationDto } from './dto/create-notification.dto.js';
+import { NotificationResponseDto } from './dto/notification-response.dto.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
+import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
+import { SocketGateway } from '../../shared/socket/socket.gateway.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
+import { SOCKET_EVENTS } from '../../shared/socket/constants/socket.constants.js';
+import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
+import {
+  NOTIFICATION_CREATED,
+  NotificationCreatedPayload,
+} from './consumers/notification-delivery.consumer.js';
 
 @Injectable()
 export class NotificationsService {
@@ -18,24 +32,22 @@ export class NotificationsService {
 
   constructor(
     private notificationsRepository: NotificationsRepository,
-    private usersRepository: UsersRepository,
     private socketGateway: SocketGateway,
-    private fcmService: FcmService,
     private notificationCache: NotificationCache,
+    private outbox: Outbox<EntityManager>,
   ) {}
 
   async createNotification(
     createDto: CreateNotificationDto,
     userId: string,
-    companyId: string | null,
+    senderCompanyId: string | null,
   ): Promise<NotificationResponseDto> {
-    const notification = await this.notificationsRepository.create({
-      ...createDto,
-      fromUserId: userId,
-      companyId,
-    });
+    const notification = await this.notificationsRepository.createWithTargets(
+      await this.toNotification(createDto, userId, senderCompanyId),
+      this.targetsOf(createDto),
+    );
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.invalidateRecipients(notification);
 
     this.logger.info('Notification created', { id: notification.id });
 
@@ -47,132 +59,32 @@ export class NotificationsService {
   async createAndSendNotification(
     createDto: CreateNotificationDto,
     userId: string,
-    companyId: string | null,
+    senderCompanyId: string | null,
   ): Promise<NotificationResponseDto> {
-    const { toUser, toRole, title, message } = createDto;
-
-    const notification = await this.notificationsRepository.create({
-      ...createDto,
-      fromUserId: userId,
-      companyId,
-    });
-
-    const notificationDto = plainToInstance(
-      NotificationResponseDto,
-      notification,
-      {
-        excludeExtraneousValues: true,
-      },
+    const notification = await this.notificationsRepository.createWithTargets(
+      await this.toNotification(createDto, userId, senderCompanyId),
+      this.targetsOf(createDto),
+      (manager, created) =>
+        this.outbox.add<NotificationCreatedPayload>(manager, {
+          topic: NOTIFICATION_CREATED,
+          payload: { notificationId: created.id },
+        }),
     );
+    this.outbox.notify();
 
-    const socketSentUsers = new Set<string>();
-    const fcmTokensToClean: Map<string, string> = new Map();
+    await this.invalidateRecipients(notification);
 
-    if (toUser && toUser.length > 0) {
-      const users = await this.usersRepository.findUsersByIds(
-        toUser,
-        companyId,
-      );
-
-      for (const user of users) {
-        this.socketGateway.emitToUser(
-          user.id,
-          SOCKET_EVENTS.NEW_NOTIFICATION,
-          notificationDto,
-        );
-        socketSentUsers.add(user.id);
-
-        if (user.fcmTokens && user.fcmTokens.length > 0) {
-          for (const token of user.fcmTokens) {
-            fcmTokensToClean.set(token, user.id);
-          }
-        }
-      }
-    }
-
-    if (toRole && toRole.length > 0 && companyId) {
-      const users = await this.usersRepository.findUsersByRoles(
-        toRole,
-        companyId,
-      );
-
-      for (const user of users) {
-        if (!socketSentUsers.has(user.id)) {
-          this.socketGateway.emitToUser(
-            user.id,
-            SOCKET_EVENTS.NEW_NOTIFICATION,
-            notificationDto,
-          );
-          socketSentUsers.add(user.id);
-        }
-
-        if (user.fcmTokens && user.fcmTokens.length > 0) {
-          for (const token of user.fcmTokens) {
-            if (!fcmTokensToClean.has(token)) {
-              fcmTokensToClean.set(token, user.id);
-            }
-          }
-        }
-      }
-    }
-
-    const invalidTokens: Map<string, string> = new Map();
-
-    if (fcmTokensToClean.size > 0 && this.fcmService.isInitialized()) {
-      const tokens = Array.from(fcmTokensToClean.keys());
-      const result = await this.fcmService.sendFCMBatch(
-        tokens,
-        title,
-        message,
-        {
-          notificationId: notification.id,
-          module: notification.module,
-          importance: notification.importance,
-        },
-      );
-
-      for (const failedToken of result.failedTokens) {
-        const failedUserId = fcmTokensToClean.get(failedToken);
-        if (failedUserId) {
-          invalidTokens.set(failedToken, failedUserId);
-        }
-      }
-    }
-
-    if (invalidTokens.size > 0) {
-      const tokensByUser = new Map<string, string[]>();
-      for (const [token, uid] of invalidTokens) {
-        if (!tokensByUser.has(uid)) {
-          tokensByUser.set(uid, []);
-        }
-        tokensByUser.get(uid)!.push(token);
-      }
-
-      for (const [uid, tokens] of tokensByUser) {
-        const user = await this.usersRepository.findOne(uid);
-        if (user) {
-          const newTokens = user.fcmTokens.filter((t) => !tokens.includes(t));
-          await this.usersRepository.update(uid, { fcmTokens: newTokens });
-        }
-      }
-    }
-
-    await this.notificationCache.invalidateAll(userId);
-
-    this.logger.info('Notification created and sent', {
+    this.logger.info('Notification created and queued for delivery', {
       id: notification.id,
-      socketSent: socketSentUsers.size,
-      fcmSuccess: fcmTokensToClean.size - invalidTokens.size,
-      fcmFailed: invalidTokens.size,
     });
 
-    return notificationDto;
+    return plainToInstance(NotificationResponseDto, notification, {
+      excludeExtraneousValues: true,
+    });
   }
 
   async getUserNotifications(
-    userId: string,
-    userRole: string,
-    companyId: string | null,
+    recipient: NotificationRecipient,
     paginationDto: PaginationDto,
     query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
@@ -191,7 +103,7 @@ export class NotificationsService {
     const combinedQuery = { ...plainPagination, ...query };
 
     const cached = await this.notificationCache.getUserNotifications(
-      userId,
+      recipient,
       combinedQuery,
     );
     if (cached) {
@@ -200,78 +112,139 @@ export class NotificationsService {
 
     const result = await this.notificationsRepository.findUserNotifications(
       combinedQuery,
-      userId,
-      userRole,
-      companyId,
+      recipient,
     );
 
     await this.notificationCache.setUserNotifications(
-      userId,
+      recipient,
       combinedQuery,
       result,
       300,
     );
 
-    this.logger.info('Fetched user notifications', { userId });
+    this.logger.info('Fetched user notifications', {
+      userId: recipient.userId,
+    });
 
     return result;
   }
 
-  async getUnreadCount(userId: string): Promise<number> {
-    const cached = await this.notificationCache.getUnreadCount(userId);
+  async getUnreadCount(recipient: NotificationRecipient): Promise<number> {
+    const cached = await this.notificationCache.getUnreadCount(recipient);
     if (cached !== null) {
       return cached;
     }
 
-    const count = await this.notificationsRepository.countUnread(userId);
+    const count = await this.notificationsRepository.countUnread(recipient);
 
-    await this.notificationCache.setUnreadCount(userId, count, 60);
+    await this.notificationCache.setUnreadCount(recipient, count, 60);
 
     return count;
   }
 
   async markAsRead(
     notificationId: string,
-    userId: string,
+    recipient: NotificationRecipient,
   ): Promise<NotificationResponseDto> {
     const notification = await this.notificationsRepository.markAsRead(
       notificationId,
-      userId,
+      recipient,
     );
 
     if (!notification) {
-      throw new NotFoundException(
-        "Notification not found or you don't have permission",
-      );
+      throw new NotFoundException(t('errors.notification.notFound'));
     }
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.notificationCache.invalidateUsers([recipient.userId]);
 
-    this.socketGateway.emitToUser(userId, SOCKET_EVENTS.NOTIFICATION_READ, {
+    this.socketGateway.emitToUser(
+      recipient.userId,
+      SOCKET_EVENTS.NOTIFICATION_READ,
+      { notificationId },
+    );
+
+    this.logger.info('Notification marked as read', {
       notificationId,
+      userId: recipient.userId,
     });
 
-    this.logger.info('Notification marked as read', { notificationId, userId });
-
-    return plainToInstance(NotificationResponseDto, notification, {
+    const dto = plainToInstance(NotificationResponseDto, notification, {
       excludeExtraneousValues: true,
     });
+    dto.status = 'read';
+    return dto;
   }
 
-  async markAllAsRead(userId: string): Promise<{ modifiedCount: number }> {
-    const result = await this.notificationsRepository.markAllAsRead(userId);
+  async markAllAsRead(
+    recipient: NotificationRecipient,
+  ): Promise<{ modifiedCount: number }> {
+    const result = await this.notificationsRepository.markAllAsRead(recipient);
 
-    await this.notificationCache.invalidateAll(userId);
+    await this.notificationCache.invalidateUsers([recipient.userId]);
 
-    this.socketGateway.emitToUser(userId, SOCKET_EVENTS.NOTIFICATIONS_READ, {
-      all: true,
-    });
+    this.socketGateway.emitToUser(
+      recipient.userId,
+      SOCKET_EVENTS.NOTIFICATIONS_READ,
+      { all: true },
+    );
 
     this.logger.info('All notifications marked as read', {
-      userId,
+      userId: recipient.userId,
       modifiedCount: result.modifiedCount,
     });
 
     return result;
+  }
+
+  /**
+   * A company member sends within their company. A global sender names the company in
+   * `companyId`, which role targets need: roles are matched within that company.
+   */
+  private async toNotification(
+    {
+      title,
+      message,
+      refId,
+      module,
+      importance,
+      companyId,
+      toRole,
+    }: CreateNotificationDto,
+    fromUserId: string,
+    senderCompanyId: string | null,
+  ): Promise<Partial<Notification>> {
+    const targetCompanyId = senderCompanyId ?? companyId ?? null;
+    if (!targetCompanyId && toRole?.length) {
+      throw new BadRequestException(t('errors.notification.companyRequired'));
+    }
+    if (
+      targetCompanyId &&
+      targetCompanyId !== senderCompanyId &&
+      !(await this.notificationsRepository.companyExists(targetCompanyId))
+    ) {
+      throw new NotFoundException(t('errors.company.notFound'));
+    }
+    return {
+      title,
+      message,
+      refId,
+      module,
+      importance,
+      fromUserId,
+      companyId: targetCompanyId,
+    };
+  }
+
+  private targetsOf(createDto: CreateNotificationDto): NotificationTargets {
+    return { toUser: createDto.toUser ?? [], toRole: createDto.toRole ?? [] };
+  }
+
+  private async invalidateRecipients(
+    notification: Notification,
+  ): Promise<void> {
+    await this.notificationCache.invalidateUsers(notification.toUser ?? []);
+    if (notification.companyId && notification.toRole?.length) {
+      await this.notificationCache.invalidateCompany(notification.companyId);
+    }
   }
 }

@@ -1,0 +1,76 @@
+# Local full stack for development and testing only; not a production deployment.
+# It never reads the app's .env: the app reaches only these containers, with email, push and Observe off.
+name: api-postgre-sql
+
+x-app: &app
+  build: .
+  image: api-postgre-sql:local
+  environment:
+    # development: readable logs and error details for local work; the local database has no TLS.
+    NODE_ENV: development
+    PORT: '8000'
+    DATABASE_URL: postgres://app:app@postgres:5432/app
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${LOCAL_JWT_SECRET:?Set LOCAL_JWT_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
+    ALLOWED_ORIGINS: ${LOCAL_ALLOWED_ORIGINS:-http://localhost:3000}
+    MAIL_TRANSPORT: log
+    FIREBASE_PROJECT_ID: ''
+    FIREBASE_CLIENT_EMAIL: ''
+    FIREBASE_PRIVATE_KEY: ''
+    OBSERVE_APP_KEY: ''
+    OBSERVE_APP_SECRET: ''
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Local-only credentials: the database is reachable only on the compose network.
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U app -d app']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ['npm', 'run', 'migration:run:prod']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  app:
+    <<: *app
+    ports:
+      - '127.0.0.1:${LOCAL_APP_PORT:-8000}:8000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Covers the 3 s readiness drain on SIGTERM plus closing connections.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:

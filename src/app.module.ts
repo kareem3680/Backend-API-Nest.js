@@ -1,42 +1,84 @@
+import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
-import { RolesGuard } from './common/guards/roles.guard';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { TransformInterceptor } from './common/interceptors/transform.interceptor';
-import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
-import { DatabaseModule } from './shared/database/database.module';
-import { CacheModule } from './shared/cache/cache.module';
-import { EmailModule } from './shared/email/email.module';
-import { QueueModule } from './shared/queue/queue.module';
-import { SocketModule } from './shared/socket/socket.module';
-import { FcmModule } from './shared/fcm/fcm.module';
-import { IdentityModule } from './modules/identity/identity.module';
-import { NotificationsModule } from './modules/notifications/notifications.module';
-import configuration, { appConfig } from './config/configuration';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
+import {
+  AcceptLanguageLocaleResolver,
+  I18nModule,
+  JsonI18nLoader,
+} from '@nestjs/i18n';
+import { jwtConfig } from './config/jwt.config.js';
+import { observeOptions } from './config/observe.config.js';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/i18n.constants.js';
+import { HttpThrottlerGuard } from './common/guards/http-throttler.guard.js';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
+import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
+import { DatabaseModule } from './shared/database/database.module.js';
+import { ObservabilityModule } from './shared/observability/observability.module.js';
+import { OutboxStoreModule } from './shared/outbox/outbox-store.module.js';
+import { LockStoreModule } from './shared/locks/lock-store.module.js';
+import { CacheModule } from './shared/cache/cache.module.js';
+import { RedisThrottlerStorage } from './shared/cache/redis-throttler.storage.js';
+import { EmailModule } from './shared/email/email.module.js';
+import { SocketModule } from './shared/socket/socket.module.js';
+import { PushModule } from './shared/push/push.module.js';
+import { IdentityModule } from './modules/identity/identity.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { HealthModule } from './shared/health/health.module.js';
+import { appConfig } from './config/configuration.js';
+import { AppController } from './app.controller.js';
+import { AppService } from './app.service.js';
 import { createObserveModule } from '@nestjs/observe';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    // First, so it shuts down last and still reports work that finishes during shutdown.
+    ObserveModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: observeOptions,
+    }),
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [configuration],
       envFilePath: '.env',
+      ignoreEnvFile: process.env.NODE_ENV === 'test',
+    }),
+    AuthenticationModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const config = jwtConfig(configService);
+        return {
+          accessToken: { key: config.secret, ttl: config.accessExpiresIn },
+          refreshToken: { ttl: config.refreshExpiresIn },
+        };
+      },
+    }),
+    AuthorizationModule.forRoot(),
+    // Accept-Language only: the locale is never stored per user.
+    I18nModule.forRoot({
+      defaultLocale: DEFAULT_LOCALE,
+      supportedLocales: [...SUPPORTED_LOCALES],
+      loader: new JsonI18nLoader({ path: join(import.meta.dirname, 'i18n') }),
+      resolvers: [new AcceptLanguageLocaleResolver()],
     }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
+      inject: [ConfigService, RedisThrottlerStorage],
+      useFactory: (
+        configService: ConfigService,
+        storage: RedisThrottlerStorage,
+      ) => {
         const config = appConfig(configService);
         return {
+          storage,
           throttlers: [
             {
               ttl: config.throttleTtl,
@@ -47,33 +89,23 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       },
     }),
     DatabaseModule,
+    ObservabilityModule,
+    OutboxStoreModule,
+    LockStoreModule,
     CacheModule,
     EmailModule,
-    QueueModule,
     SocketModule,
-    FcmModule,
+    PushModule,
     IdentityModule,
     NotificationsModule,
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
-      serviceId: 'api-postgre-sql',
-    }),
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [
     AppService,
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: JwtAuthGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
+      useClass: HttpThrottlerGuard,
     },
     {
       provide: APP_FILTER,

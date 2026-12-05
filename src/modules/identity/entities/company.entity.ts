@@ -5,15 +5,15 @@ import {
   UpdateDateColumn,
   PrimaryGeneratedColumn,
   OneToMany,
+  ManyToOne,
+  JoinColumn,
   Index,
 } from 'typeorm';
-import { User } from './user.entity';
+import { User } from './user.entity.js';
 
 @Entity('companies')
-@Index(['email'], { unique: true })
-@Index(['commercialRegisterNumber'], { unique: true })
-@Index(['taxNumber'], { unique: true })
-@Index(['name'], { unique: true })
+@Index(['createdBy'])
+@Index(['updatedBy'])
 export class Company {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -83,4 +83,12 @@ export class Company {
 
   @OneToMany(() => User, (user) => user.company)
   users!: User[];
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'created_by' })
+  creator?: User | null;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by' })
+  updater?: User | null;
 }

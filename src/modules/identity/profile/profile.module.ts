@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ProfileController } from './profile.controller';
-import { ProfileService } from './profile.service';
-import { User } from '../entities/user.entity';
+import { ProfileController } from './profile.controller.js';
+import { ProfileService } from './profile.service.js';
+import { User } from '../entities/user.entity.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([User])],

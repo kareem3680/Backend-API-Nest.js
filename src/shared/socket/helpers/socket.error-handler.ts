@@ -2,8 +2,8 @@ import { Socket } from 'socket.io';
 import {
   SOCKET_EVENTS,
   SocketErrorMessage,
-} from '../constants/socket.constants';
-import { SocketErrorPayload } from '../interfaces/socket.interface';
+} from '../constants/socket.constants.js';
+import { SocketErrorPayload } from '../interfaces/socket.interface.js';
 
 export function emitSocketError(
   socket: Socket,
@@ -31,16 +31,4 @@ function sanitizeErrorMessage(message: string): string {
     .trim();
 
   return cleaned || 'An error occurred';
-}
-
-export function createSocketError(
-  message: string,
-  code: number,
-  details: unknown = null,
-): { message: string; code: number; details: unknown } {
-  return {
-    message,
-    code,
-    details,
-  };
 }

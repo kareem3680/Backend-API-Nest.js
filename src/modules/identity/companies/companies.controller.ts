@@ -7,37 +7,34 @@ import {
   Param,
   Body,
   Query,
-  UseGuards,
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { CompaniesService } from './companies.service';
-import { CreateCompanyDto } from './dto/create-company.dto';
-import { UpdateCompanyDto } from './dto/update-company.dto';
-import { CompanyResponseDto } from './dto/company-response.dto';
-import { Roles } from '../../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../../common/guards/roles.guard';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto';
-import type { Request } from '../../../common/interfaces/request.interface';
-import { UserResponseDto } from '../users/dto/user-response.dto';
+import { t } from '@nestjs/i18n';
+import { CompaniesService } from './companies.service.js';
+import { CreateCompanyDto } from './dto/create-company.dto.js';
+import { UpdateCompanyDto } from './dto/update-company.dto.js';
+import { CompanyResponseDto } from './dto/company-response.dto.js';
+import { Can } from '@nestjs/authorization';
+import { CompanyPolicy } from './policies/company.policy.js';
+import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
+import type { Request } from '../../../common/interfaces/request.interface.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
 
 @Controller('companies')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@Can(CompanyPolicy, 'manage')
 export class CompaniesController {
   constructor(private companiesService: CompaniesService) {}
 
   @Post()
-  @Roles('super-admin')
   async createCompany(
     @Body() createCompanyDto: CreateCompanyDto,
     @Req() req: Request,
   ): Promise<CompanyResponseDto> {
-    return this.companiesService.createCompany(createCompanyDto, req.user!._id);
+    return this.companiesService.createCompany(createCompanyDto, req.user!.id);
   }
 
   @Get()
-  @Roles('super-admin')
   async getCompanies(
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<CompanyResponseDto>> {
@@ -45,7 +42,6 @@ export class CompaniesController {
   }
 
   @Get(':id')
-  @Roles('super-admin')
   async getCompany(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CompanyResponseDto> {
@@ -53,7 +49,6 @@ export class CompaniesController {
   }
 
   @Patch(':id')
-  @Roles('super-admin')
   async updateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateCompanyDto: UpdateCompanyDto,
@@ -62,52 +57,48 @@ export class CompaniesController {
     return this.companiesService.updateCompany(
       id,
       updateCompanyDto,
-      req.user!._id,
+      req.user!.id,
     );
   }
 
   @Delete(':id')
-  @Roles('super-admin')
   async deleteCompany(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ status: string; message: string }> {
     await this.companiesService.deleteCompany(id);
     return {
       status: 'success',
-      message: 'Company and all associated data deleted successfully',
+      message: t('messages.company.deleted'),
     };
   }
 
   @Patch('deactivate/:id')
-  @Roles('super-admin')
   async deactivateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ status: string; message: string }> {
-    await this.companiesService.deactivateCompany(id, req.user!._id);
+    await this.companiesService.deactivateCompany(id, req.user!.id);
     return {
       status: 'success',
-      message: 'Company deactivated successfully',
+      message: t('messages.company.deactivated'),
     };
   }
 
   @Patch('activate/:id')
-  @Roles('super-admin')
   async activateCompany(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<{ status: string; message: string }> {
-    await this.companiesService.activateCompany(id, req.user!._id);
+    await this.companiesService.activateCompany(id, req.user!.id);
     return {
       status: 'success',
-      message: 'Company activated successfully',
+      message: t('messages.company.activated'),
     };
   }
 
   @Get(':companyId/users')
-  @Roles('super-admin')
   async getCompanyUsers(
-    @Param('companyId') companyId: string,
+    @Param('companyId', ParseUUIDPipe) companyId: string,
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<UserResponseDto>> {
     return this.companiesService.getCompanyUsers(companyId, query);

@@ -7,6 +7,11 @@ import {
   IsUUID,
   IsIn,
 } from 'class-validator';
+import { USER_ROLES, type UserRole } from '../../../common/constants/index.js';
+import {
+  NOTIFICATION_IMPORTANCE,
+  type NotificationImportance,
+} from '../constants/notification.constants.js';
 
 export class CreateNotificationDto {
   @IsString()
@@ -29,8 +34,8 @@ export class CreateNotificationDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(['low', 'medium', 'high'])
-  importance?: string;
+  @IsIn(NOTIFICATION_IMPORTANCE)
+  importance?: NotificationImportance;
 
   @IsOptional()
   @IsUUID()
@@ -38,8 +43,8 @@ export class CreateNotificationDto {
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
-  toRole?: string[];
+  @IsIn(USER_ROLES, { each: true })
+  toRole?: UserRole[];
 
   @IsOptional()
   @IsArray()

@@ -1,4 +1,5 @@
 import { IsString, MinLength, Matches } from 'class-validator';
+import { i18nValidationMessage } from '@nestjs/i18n';
 
 export class UpdatePasswordDto {
   @IsString()
@@ -7,7 +8,7 @@ export class UpdatePasswordDto {
   @IsString()
   @MinLength(5)
   @Matches(/(?=.*[a-zA-Z])(?=.*\d)/, {
-    message: 'Password must contain at least one letter and one number',
+    message: i18nValidationMessage('validation.passwordStrength'),
   })
   newPassword!: string;
 

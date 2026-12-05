@@ -1,0 +1,79 @@
+{
+  "query": {
+    "invalidField": "Invalid field: {field}",
+    "invalidOperator": "Invalid operator: {operator}",
+    "invalidRelation": "Invalid relation: {relation}"
+  },
+  "auth": {
+    "invalidCredentials": "Invalid credentials",
+    "userNotFound": "User not found"
+  },
+  "session": {
+    "userNotFound": "User not found",
+    "deactivated": "Your account has been deactivated. Please contact support.",
+    "companySuspended": "Your company has been suspended. Please contact support.",
+    "passwordChanged": "Password changed recently. Please login again."
+  },
+  "company": {
+    "nameTaken": "Company with name \"{value}\" already exists",
+    "emailTaken": "Company with email \"{value}\" already exists",
+    "commercialRegisterNumberTaken": "Company with commercial register number \"{value}\" already exists",
+    "taxNumberTaken": "Company with tax number \"{value}\" already exists",
+    "nameExists": "Company name already exists",
+    "emailExists": "Email already exists",
+    "commercialRegisterNumberExists": "Commercial register number already exists",
+    "taxNumberExists": "Tax number already exists",
+    "notFound": "Company not found",
+    "alreadyInactive": "Company already inactive",
+    "alreadyActive": "Company already active"
+  },
+  "profile": {
+    "notFound": "No user found with ID: {id}",
+    "emailInUse": "This email is already in use."
+  },
+  "user": {
+    "passwordConfirmationMismatch": "Password confirmation does not match password",
+    "onlySuperAdminCreatesAdmin": "Only super admin can create admin user",
+    "companyIdRequired": "Company ID is required for global roles",
+    "companyContextRequired": "Company context is required",
+    "companyContextMissing": "Company context is missing",
+    "companyUnavailable": "Company is suspended or does not exist",
+    "emailRequired": "Email is required",
+    "emailExists": "Email already exists",
+    "roleRequired": "Role is required",
+    "onlySuperAdminAssignsAdmin": "Only super admin can assign the admin role",
+    "onlySuperAdminManagesAdmins": "Only super admin can manage admin accounts",
+    "cannotChangeOwnAccount": "You cannot change your own account from the admin dashboard",
+    "notFound": "User not found"
+  },
+  "notification": {
+    "invalidStatus": "status must be \"read\" or \"unread\"",
+    "notFound": "Notification not found or you don't have permission",
+    "companyRequired": "companyId is required to send to roles"
+  },
+  "password": {
+    "invalidCode": "Invalid or expired reset code",
+    "mismatch": "Passwords do not match",
+    "notVerified": "Reset code is not verified",
+    "newMismatch": "New passwords do not match",
+    "userNotFound": "User not found",
+    "currentInvalid": "Current password is invalid"
+  },
+  "outbox": {
+    "deadLetterNotFound": "Dead letter not found"
+  },
+  "http": {
+    "badRequest": "Bad Request",
+    "unauthorized": "Unauthorized",
+    "forbidden": "Forbidden",
+    "forbiddenResource": "Forbidden resource",
+    "notFound": "Not Found",
+    "routeNotFound": "Cannot {method} {path}",
+    "tooManyRequests": "ThrottlerException: Too Many Requests",
+    "internal": "Internal server error",
+    "invalidUuid": "Validation failed (uuid is expected)",
+    "tokenExpired": "token expired",
+    "tokenMalformed": "malformed token",
+    "tokenInvalidSignature": "invalid signature"
+  }
+}

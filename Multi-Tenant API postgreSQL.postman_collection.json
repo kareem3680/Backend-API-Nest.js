@@ -1,7 +1,7 @@
 {
   "info": {
-    "_postman_id": "c563b9ec-339e-40df-89c7-1919dcb01620",
-    "name": "Backend - API - Nest.js",
+    "_postman_id": "e614fb7a-f727-4556-9cbc-c84d13285fba",
+    "name": "Multi-Tenant API postgreSQL",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "38670371"
   },
@@ -26,6 +26,103 @@
             }
           },
           "response": []
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{MainHost}}/health",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Public, outside /api/v1. Checks only that the process answers; never touches the database. 503 while shutting down."
+          },
+          "response": [
+            {
+              "name": "Liveness (200)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{MainHost}}/health",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"checks\": {}\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{MainHost}}/ready",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "Public, outside /api/v1. 200 when the database answers (cache \"degraded\" without Redis); 503 when the database is down or while shutting down."
+          },
+          "response": [
+            {
+              "name": "Readiness (200)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{MainHost}}/ready",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "ready"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"checks\": {\n      \"database\": \"up\",\n      \"cache\": \"up\"\n    }\n  }\n}"
+            }
+          ]
         }
       ]
     },
@@ -80,61 +177,55 @@
                 "auth",
                 "refresh"
               ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Sign-Up",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "let response = pm.response.json();",
-                  "let accessToken = response.accessToken;",
-                  "pm.environment.set(\"JWT\", accessToken);",
-                  "",
-                  "let refreshToken = response.refreshToken;",
-                  "pm.environment.set(\"REFRESH_TOKEN\", refreshToken);"
-                ],
-                "type": "text/javascript",
-                "packages": {},
-                "requests": {}
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"Backend_SuperAdmin\",\n    \"email\": \"Backend_Super@test.com\",\n    \"profileImage\": \"\",\n    \"phone\": \"+201224415708\",\n    \"password\": \"Backend000\",\n    \"passwordConfirmation\": \"Backend000\",\n    \"position\": \"Director\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             },
-            "url": {
-              "raw": "{{MainHost}}/api/v1/auth/sign-up",
-              "host": [
-                "{{MainHost}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "sign-up"
-              ]
-            }
+            "description": "Spends the refresh token and returns a new pair. Keep the new `refreshToken`: each refresh token works once, and sending a used one again ends that sign-in (401), so the user has to log in again."
           },
-          "response": []
+          "response": [
+            {
+              "name": "Rotated tokens",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{REFRESH_TOKEN}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{MainHost}}/api/v1/auth/refresh",
+                  "host": [
+                    "{{MainHost}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"accessToken\": \"<JWT access token>\",\n    \"refreshToken\": \"<new opaque refresh token>\",\n    \"expiresIn\": 900\n  }\n}"
+            }
+          ]
         },
         {
           "name": "Log-In",
@@ -177,7 +268,8 @@
                 "auth",
                 "log-in"
               ]
-            }
+            },
+            "description": "Starts a new session: other devices stay signed in. Tokens issued before the move to @nestjs/authentication are no longer accepted, so every user signs in again once after that deploy."
           },
           "response": []
         },
@@ -221,7 +313,8 @@
                 "auth",
                 "log-out"
               ]
-            }
+            },
+            "description": "Ends every session of the signed-in user on all devices: all refresh tokens are revoked, the user's WebSocket connections are closed and their FCM tokens are cleared."
           },
           "response": []
         },
@@ -374,7 +467,8 @@
                 "v1",
                 "update-password"
               ]
-            }
+            },
+            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
           },
           "response": []
         }
@@ -502,7 +596,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"resetCode\": \"\"\n}",
+              "raw": "{\n    \"email\": \"\",\n    \"resetCode\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -585,7 +679,8 @@
                 "forget-password",
                 "reset-password"
               ]
-            }
+            },
+            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
           },
           "response": []
         }
@@ -596,6 +691,17 @@
       "item": [
         {
           "name": "Create Company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"companyId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -639,6 +745,17 @@
         },
         {
           "name": "Create User In Company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -659,7 +776,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"Company User\",\n    \"email\": \"Company-User@test.com\",\n    \"profileImage\": \"profileImage.jpg\",\n    \"phone\": \"+201545800540\",\n    \"password\": \"Company01000\",\n    \"passwordConfirmation\": \"Company01000\",\n    \"position\": \"user\",\n    \"role\": \"user\",\n    \"companyId\": \"f2d7300d-31ba-4111-92d6-d5a29cc7728e\"\n}",
+              "raw": "{\n    \"name\": \"Company User\",\n    \"email\": \"Company-User@test.com\",\n    \"profileImage\": \"profileImage.jpg\",\n    \"phone\": \"+201545800540\",\n    \"password\": \"Company01000\",\n    \"passwordConfirmation\": \"Company01000\",\n    \"position\": \"user\",\n    \"role\": \"user\",\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -801,7 +918,7 @@
               }
             },
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/2d9d8445-eea6-462d-b99e-875b2a76ae26",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -809,7 +926,7 @@
                 "api",
                 "v1",
                 "companies",
-                "2d9d8445-eea6-462d-b99e-875b2a76ae26"
+                "{{companyId}}"
               ]
             }
           },
@@ -836,7 +953,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/2d9d8445-eea6-462d-b99e-875b2a76ae26",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -844,7 +961,7 @@
                 "api",
                 "v1",
                 "companies",
-                "2d9d8445-eea6-462d-b99e-875b2a76ae26"
+                "{{companyId}}"
               ]
             }
           },
@@ -871,7 +988,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -879,7 +996,7 @@
                 "api",
                 "v1",
                 "companies",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -906,7 +1023,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/deactivate/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/deactivate/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -915,7 +1032,7 @@
                 "v1",
                 "companies",
                 "deactivate",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -942,7 +1059,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/activate/31764944-a76e-4984-aa74-0f57728daeb1",
+              "raw": "{{MainHost}}/api/v1/companies/activate/{{companyId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -951,7 +1068,7 @@
                 "v1",
                 "companies",
                 "activate",
-                "31764944-a76e-4984-aa74-0f57728daeb1"
+                "{{companyId}}"
               ]
             }
           },
@@ -978,7 +1095,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/companies/31764944-a76e-4984-aa74-0f57728daeb1/users",
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}/users",
               "host": [
                 "{{MainHost}}"
               ],
@@ -986,7 +1103,7 @@
                 "api",
                 "v1",
                 "companies",
-                "31764944-a76e-4984-aa74-0f57728daeb1",
+                "{{companyId}}",
                 "users"
               ],
               "query": [
@@ -1057,6 +1174,17 @@
       "item": [
         {
           "name": "Create User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1077,7 +1205,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\",\n    \"phone\": \"\",\n    \"password\": \"\",\n    \"passwordConfirmation\": \"\",\n    \"position\": \"\",\n    \"role\": \"\"\n}",
+              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\",\n    \"phone\": \"\",\n    \"password\": \"\",\n    \"passwordConfirmation\": \"\",\n    \"position\": \"\",\n    \"role\": \"\",\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1205,7 +1333,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1213,7 +1341,7 @@
                 "api",
                 "v1",
                 "admin-dashboard",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1249,7 +1377,7 @@
               }
             },
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/61224d0d-94ca-4166-92b8-fd714e5d9761",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1257,7 +1385,7 @@
                 "api",
                 "v1",
                 "admin-dashboard",
-                "61224d0d-94ca-4166-92b8-fd714e5d9761"
+                "{{userId}}"
               ]
             }
           },
@@ -1284,7 +1412,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/deactivate/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/deactivate/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1293,7 +1421,7 @@
                 "v1",
                 "admin-dashboard",
                 "deactivate",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1320,7 +1448,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard/activate/a2642d41-3e09-4e52-93a4-9a75b5095263",
+              "raw": "{{MainHost}}/api/v1/admin-dashboard/activate/{{userId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1329,7 +1457,7 @@
                 "v1",
                 "admin-dashboard",
                 "activate",
-                "a2642d41-3e09-4e52-93a4-9a75b5095263"
+                "{{userId}}"
               ]
             }
           },
@@ -1342,6 +1470,17 @@
       "item": [
         {
           "name": "Create Notification (DB only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1362,7 +1501,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toRole\": [\"admin\"]\n}",
+              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toRole\": [\"user\"],\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1385,6 +1524,17 @@
         },
         {
           "name": "Send Notification",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
@@ -1405,7 +1555,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toUser\": [\"6a1feedb82b9c8d2c14e937c\"]\n}",
+              "raw": "{\n    \"title\": \"Test Notification\",\n    \"message\": \"Hello from Postman\",\n    \"module\": \"system\",\n    \"importance\": \"low\",\n    \"toUser\": [\"{{userId}}\"]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1470,7 +1620,7 @@
                 },
                 {
                   "key": "fields",
-                  "value": "message module",
+                  "value": "message,module",
                   "disabled": true
                 },
                 {
@@ -1486,6 +1636,16 @@
                 {
                   "key": "status",
                   "value": "unread",
+                  "disabled": true
+                },
+                {
+                  "key": "module",
+                  "value": "system",
+                  "disabled": true
+                },
+                {
+                  "key": "importance",
+                  "value": "high",
                   "disabled": true
                 },
                 {
@@ -1553,7 +1713,7 @@
                 },
                 {
                   "key": "fields",
-                  "value": "message module",
+                  "value": "message,module",
                   "disabled": true
                 },
                 {
@@ -1647,7 +1807,7 @@
               }
             ],
             "url": {
-              "raw": "{{MainHost}}/api/v1/notifications/mark/380da77c-9e86-4b64-a097-5aec1e0c3b5c",
+              "raw": "{{MainHost}}/api/v1/notifications/mark/{{notificationId}}",
               "host": [
                 "{{MainHost}}"
               ],
@@ -1656,13 +1816,191 @@
                 "v1",
                 "notifications",
                 "mark",
-                "380da77c-9e86-4b64-a097-5aec1e0c3b5c"
+                "{{notificationId}}"
               ]
             }
           },
           "response": []
         }
       ]
+    },
+    {
+      "name": "Outbox (Super Admin)",
+      "item": [
+        {
+          "name": "Get Dead Letters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const first = pm.response.json().data?.[0];",
+                  "if (first) {",
+                  "  pm.collectionVariables.set(\"deadLetterId\", first.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters"
+              ],
+              "query": [
+                {
+                  "key": "topic",
+                  "value": "user.created",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Single Dead Letter",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters/{{deadLetterId}}",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters",
+                "{{deadLetterId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Requeue Dead Letter",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/outbox/dead-letters/{{deadLetterId}}/requeue",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "outbox",
+                "dead-letters",
+                "{{deadLetterId}}",
+                "requeue"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Responses and the reset-code email follow Accept-Language: set the language variable to en or ar.",
+          "pm.request.headers.upsert({ key: 'Accept-Language', value: pm.collectionVariables.get('language') || 'en' });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "companyId",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "deadLetterId",
+      "value": ""
+    },
+    {
+      "key": "language",
+      "value": "en"
     }
   ]
 }

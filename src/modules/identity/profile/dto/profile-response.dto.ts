@@ -1,5 +1,5 @@
 import { Expose, Transform } from 'class-transformer';
-import { User } from '../../entities/user.entity';
+import { User } from '../../entities/user.entity.js';
 
 export class ProfileResponseDto {
   @Expose()

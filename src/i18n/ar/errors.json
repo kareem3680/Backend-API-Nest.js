@@ -1,0 +1,79 @@
+{
+  "query": {
+    "invalidField": "حقل غير صالح: {field}",
+    "invalidOperator": "عامل غير صالح: {operator}",
+    "invalidRelation": "علاقة غير صالحة: {relation}"
+  },
+  "auth": {
+    "invalidCredentials": "بيانات الدخول غير صحيحة",
+    "userNotFound": "المستخدم غير موجود"
+  },
+  "session": {
+    "userNotFound": "المستخدم غير موجود",
+    "deactivated": "تم تعطيل حسابك. يرجى التواصل مع الدعم.",
+    "companySuspended": "تم إيقاف شركتك. يرجى التواصل مع الدعم.",
+    "passwordChanged": "تم تغيير كلمة المرور مؤخرًا. يرجى تسجيل الدخول مرة أخرى."
+  },
+  "company": {
+    "nameTaken": "توجد شركة بالاسم \"{value}\" بالفعل",
+    "emailTaken": "توجد شركة بالبريد الإلكتروني \"{value}\" بالفعل",
+    "commercialRegisterNumberTaken": "توجد شركة برقم السجل التجاري \"{value}\" بالفعل",
+    "taxNumberTaken": "توجد شركة بالرقم الضريبي \"{value}\" بالفعل",
+    "nameExists": "اسم الشركة مستخدم بالفعل",
+    "emailExists": "البريد الإلكتروني مستخدم بالفعل",
+    "commercialRegisterNumberExists": "رقم السجل التجاري مستخدم بالفعل",
+    "taxNumberExists": "الرقم الضريبي مستخدم بالفعل",
+    "notFound": "الشركة غير موجودة",
+    "alreadyInactive": "الشركة غير مفعّلة بالفعل",
+    "alreadyActive": "الشركة مفعّلة بالفعل"
+  },
+  "profile": {
+    "notFound": "لا يوجد مستخدم بالمعرّف: {id}",
+    "emailInUse": "هذا البريد الإلكتروني مستخدم بالفعل."
+  },
+  "user": {
+    "passwordConfirmationMismatch": "تأكيد كلمة المرور لا يطابق كلمة المرور",
+    "onlySuperAdminCreatesAdmin": "لا يمكن إنشاء مسؤول إلا بواسطة المسؤول الأعلى",
+    "companyIdRequired": "معرّف الشركة مطلوب للأدوار العامة",
+    "companyContextRequired": "سياق الشركة مطلوب",
+    "companyContextMissing": "سياق الشركة مفقود",
+    "companyUnavailable": "الشركة موقوفة أو غير موجودة",
+    "emailRequired": "البريد الإلكتروني مطلوب",
+    "emailExists": "البريد الإلكتروني مستخدم بالفعل",
+    "roleRequired": "الدور مطلوب",
+    "onlySuperAdminAssignsAdmin": "لا يمكن منح دور المسؤول إلا بواسطة المسؤول الأعلى",
+    "onlySuperAdminManagesAdmins": "لا يمكن إدارة حسابات المسؤولين إلا بواسطة المسؤول الأعلى",
+    "cannotChangeOwnAccount": "لا يمكنك تعديل حسابك من لوحة الإدارة",
+    "notFound": "المستخدم غير موجود"
+  },
+  "notification": {
+    "invalidStatus": "يجب أن تكون الحالة \"read\" أو \"unread\"",
+    "notFound": "الإشعار غير موجود أو ليس لديك صلاحية الوصول إليه",
+    "companyRequired": "يجب تحديد معرف الشركة (companyId) للإرسال إلى الأدوار"
+  },
+  "password": {
+    "invalidCode": "رمز إعادة التعيين غير صالح أو منتهي الصلاحية",
+    "mismatch": "كلمتا المرور غير متطابقتين",
+    "notVerified": "لم يتم التحقق من رمز إعادة التعيين",
+    "newMismatch": "كلمتا المرور الجديدتان غير متطابقتين",
+    "userNotFound": "المستخدم غير موجود",
+    "currentInvalid": "كلمة المرور الحالية غير صحيحة"
+  },
+  "outbox": {
+    "deadLetterNotFound": "الرسالة الفاشلة غير موجودة"
+  },
+  "http": {
+    "badRequest": "طلب غير صالح",
+    "unauthorized": "غير مصرّح",
+    "forbidden": "ممنوع",
+    "forbiddenResource": "ليس لديك صلاحية الوصول إلى هذا المورد",
+    "notFound": "غير موجود",
+    "routeNotFound": "المسار {method} {path} غير موجود",
+    "tooManyRequests": "عدد الطلبات كبير جدًا، يرجى المحاولة لاحقًا",
+    "internal": "خطأ داخلي في الخادم",
+    "invalidUuid": "فشل التحقق (المعرّف يجب أن يكون UUID)",
+    "tokenExpired": "انتهت صلاحية رمز الدخول",
+    "tokenMalformed": "رمز الدخول غير صالح",
+    "tokenInvalidSignature": "توقيع رمز الدخول غير صالح"
+  }
+}

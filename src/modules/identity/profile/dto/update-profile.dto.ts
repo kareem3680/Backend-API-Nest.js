@@ -10,7 +10,7 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   @MinLength(3)
-  @MaxLength(32)
+  @MaxLength(30)
   name?: string;
 
   @IsOptional()

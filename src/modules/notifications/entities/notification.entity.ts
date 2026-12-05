@@ -4,11 +4,18 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   PrimaryGeneratedColumn,
+  ManyToOne,
+  JoinColumn,
   Index,
 } from 'typeorm';
+import { User } from '../../identity/entities/user.entity.js';
+import { Company } from '../../identity/entities/company.entity.js';
+import type { UserRole } from '../../../common/constants/index.js';
 
 @Entity('notifications')
 @Index(['companyId'])
+@Index(['fromUserId'])
+@Index('notifications_created_at_idx', ['createdAt'])
 export class Notification {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -31,15 +38,6 @@ export class Notification {
   @Column({ type: 'uuid', nullable: true, name: 'from_user_id' })
   fromUserId!: string | null;
 
-  @Column({ type: 'jsonb', nullable: true, name: 'to_role', default: [] })
-  toRole!: string[];
-
-  @Column({ type: 'jsonb', nullable: true, name: 'to_user', default: [] })
-  toUser!: string[];
-
-  @Column({ type: 'varchar', enum: ['unread', 'read'], default: 'unread' })
-  status!: string;
-
   @Column({ type: 'uuid', nullable: true, name: 'company_id' })
   companyId!: string | null;
 
@@ -48,4 +46,18 @@ export class Notification {
 
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt!: Date;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'from_user_id' })
+  fromUser?: User | null;
+
+  @ManyToOne(() => Company)
+  @JoinColumn({ name: 'company_id' })
+  company?: Company | null;
+
+  /** Loaded from notification_target_users; not a column. */
+  toUser?: string[];
+
+  /** Loaded from notification_target_roles; not a column. */
+  toRole?: UserRole[];
 }

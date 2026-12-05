@@ -1,22 +1,8 @@
 import { Socket } from 'socket.io';
+import type { User } from '../../../modules/identity/entities/user.entity.js';
 
 export interface AuthenticatedSocket extends Socket {
-  user?: {
-    _id: string;
-    role: string;
-    companyId?: string | null;
-    name: string;
-    active: boolean;
-  };
-}
-
-export interface ExtendedHandshake {
-  auth?: {
-    token?: string;
-  };
-  headers?: {
-    authorization?: string;
-  };
+  user?: User | null;
 }
 
 export interface SocketErrorPayload {

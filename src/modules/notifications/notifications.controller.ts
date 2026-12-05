@@ -6,62 +6,68 @@ import {
   Body,
   Query,
   Param,
-  UseGuards,
   Req,
+  ParseUUIDPipe,
 } from '@nestjs/common';
-import { NotificationsService } from './notifications.service';
-import { CreateNotificationDto } from './dto/create-notification.dto';
-import { NotificationResponseDto } from './dto/notification-response.dto';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { CompanyContextGuard } from '../../common/guards/company-context.guard';
-import { PaginationDto } from '../../common/dto/pagination.dto';
-import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto';
-import type { Request } from '../../common/interfaces/request.interface';
+import { NotificationsService } from './notifications.service.js';
+import { CreateNotificationDto } from './dto/create-notification.dto.js';
+import { NotificationResponseDto } from './dto/notification-response.dto.js';
+import { Can } from '@nestjs/authorization';
+import { NotificationPolicy } from './policies/notification.policy.js';
+import { companyContextOf } from '../../common/utils/company-context.util.js';
+import { NotificationQueryDto } from './dto/notification-query.dto.js';
+import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
+import type { Request } from '../../common/interfaces/request.interface.js';
+import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
 
 @Controller('notifications')
-@UseGuards(JwtAuthGuard, RolesGuard, CompanyContextGuard)
+@Can(NotificationPolicy, 'read')
 export class NotificationsController {
   constructor(private notificationsService: NotificationsService) {}
 
+  private toRecipient(req: Request): NotificationRecipient {
+    return {
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId: companyContextOf(req.user!),
+    };
+  }
+
   @Post()
-  @Roles('super-admin', 'admin')
+  @Can(NotificationPolicy, 'send')
   async createNotification(
     @Body() createNotificationDto: CreateNotificationDto,
     @Req() req: Request,
   ): Promise<NotificationResponseDto> {
     return this.notificationsService.createNotification(
       createNotificationDto,
-      req.user!._id,
-      req.companyId ?? null,
+      req.user!.id,
+      companyContextOf(req.user!),
     );
   }
 
   @Post('send')
-  @Roles('super-admin', 'admin')
+  @Can(NotificationPolicy, 'send')
   async createAndSendNotification(
     @Body() createNotificationDto: CreateNotificationDto,
     @Req() req: Request,
   ): Promise<NotificationResponseDto> {
     return this.notificationsService.createAndSendNotification(
       createNotificationDto,
-      req.user!._id,
-      req.companyId ?? null,
+      req.user!.id,
+      companyContextOf(req.user!),
     );
   }
 
   @Get()
   async getMyNotifications(
     @Req() req: Request,
-    @Query() paginationDto: PaginationDto,
+    @Query() paginationDto: NotificationQueryDto,
     @Query() query: Record<string, unknown>,
   ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
     const allQuery = { ...paginationDto, ...query };
     return this.notificationsService.getUserNotifications(
-      req.user!._id,
-      req.user!.role,
-      req.companyId ?? null,
+      this.toRecipient(req),
       paginationDto,
       allQuery,
     );
@@ -69,20 +75,22 @@ export class NotificationsController {
 
   @Get('unread/count')
   async getUnreadCount(@Req() req: Request): Promise<{ count: number }> {
-    const count = await this.notificationsService.getUnreadCount(req.user!._id);
+    const count = await this.notificationsService.getUnreadCount(
+      this.toRecipient(req),
+    );
     return { count };
   }
 
   @Patch('mark/:id')
   async markAsRead(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<NotificationResponseDto> {
-    return this.notificationsService.markAsRead(id, req.user!._id);
+    return this.notificationsService.markAsRead(id, this.toRecipient(req));
   }
 
   @Patch('mark-all')
   async markAllAsRead(@Req() req: Request): Promise<{ modifiedCount: number }> {
-    return this.notificationsService.markAllAsRead(req.user!._id);
+    return this.notificationsService.markAllAsRead(this.toRecipient(req));
   }
 }

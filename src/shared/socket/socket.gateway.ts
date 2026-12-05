@@ -9,29 +9,24 @@ import {
 } from '@nestjs/websockets';
 import { Server } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
-import { Injectable, Inject, forwardRef } from '@nestjs/common';
-import { SocketRateLimiter } from './socket.rate-limiter';
-import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper';
-import { emitSocketError } from './helpers/socket.error-handler';
+import { Injectable } from '@nestjs/common';
+import { WsAuthenticator } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import { SocketRateLimiter } from './socket.rate-limiter.js';
+import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper.js';
+import { emitSocketError } from './helpers/socket.error-handler.js';
 import {
   SOCKET_EVENTS,
   SOCKET_ERROR_MESSAGES,
-} from './constants/socket.constants';
-import { isGlobalRole } from '../../common/constants';
-import { JwtService } from '@nestjs/jwt';
-import { UsersRepository } from '../../modules/identity/users/repository/users.repository';
-import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
-import type { AuthenticatedSocket } from './interfaces/socket.interface';
-import { LoggerService } from '../../common/utils/logger.util';
+} from './constants/socket.constants.js';
+import { isGlobalRole } from '../../common/constants/index.js';
+import type { AuthenticatedSocket } from './interfaces/socket.interface.js';
+import { User } from '../../modules/identity/entities/user.entity.js';
+import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
-@WebSocketGateway({
-  cors: {
-    origin: '*',
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-})
+@WebSocketGateway()
+@Can.Anyone()
 export class SocketGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
@@ -43,9 +38,7 @@ export class SocketGateway
 
   constructor(
     private configService: ConfigService,
-    private jwtService: JwtService,
-    @Inject(forwardRef(() => UsersRepository))
-    private usersRepository: UsersRepository,
+    private wsAuthenticator: WsAuthenticator,
   ) {
     this.rateLimiter = new SocketRateLimiter(this.configService);
   }
@@ -60,64 +53,28 @@ export class SocketGateway
   }
 
   private async handleAuth(socket: AuthenticatedSocket): Promise<void> {
-    const token = this.extractToken(socket);
-
-    if (!token) {
+    const handshake = socket.handshake as {
+      auth?: { token?: unknown };
+      headers?: { authorization?: unknown };
+    };
+    if (!handshake.auth?.token && !handshake.headers?.authorization) {
       throw new Error(SOCKET_ERROR_MESSAGES.AUTH_REQUIRED);
     }
 
-    try {
-      const secret = this.configService.get<string>('JWT_SECRET');
-      if (!secret) {
-        throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
-      }
-
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret,
-      });
-
-      const user = await this.usersRepository.findOne(payload.userId);
-
-      if (!user || !user.active) {
-        throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
-      }
-
-      if (!isGlobalRole(user.role) && !user.companyId) {
-        throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
-      }
-
-      socket.user = {
-        _id: user.id,
-        role: user.role,
-        companyId: user.companyId,
-        name: user.name,
-        active: user.active,
-      };
-    } catch {
+    const result = await this.wsAuthenticator.authenticateConnection(
+      socket,
+      undefined,
+      { required: false },
+    );
+    const user: unknown = result?.user;
+    if (!(user instanceof User)) {
       throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
     }
-  }
-
-  private extractToken(socket: AuthenticatedSocket): string | null {
-    const handshake = socket.handshake as {
-      auth?: { token?: string };
-      headers?: { authorization?: string };
-    };
-    const authToken = handshake.auth?.token ?? handshake.headers?.authorization;
-
-    if (!authToken) {
-      return null;
+    if (!isGlobalRole(user.role) && !user.companyId) {
+      throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
     }
 
-    if (typeof authToken === 'string' && authToken.startsWith('Bearer ')) {
-      return authToken.slice(7);
-    }
-
-    if (typeof authToken === 'string') {
-      return authToken;
-    }
-
-    return null;
+    socket.user = user;
   }
 
   handleConnection(client: AuthenticatedSocket): void {
@@ -131,31 +88,31 @@ export class SocketGateway
     }
 
     this.logger.info(
-      `Client connected: ${client.id}, User: ${user._id}, Company: ${user.companyId || 'none'}, Role: ${user.role}`,
+      `Client connected: ${client.id}, User: ${user.id}, Company: ${user.companyId || 'none'}, Role: ${user.role}`,
     );
 
     const isGlobal = isGlobalRole(user.role);
     if (!isGlobal && !user.companyId) {
       this.logger.warn(
-        `Connection rejected: No companyId for non-global user, User: ${user._id}, Role: ${user.role}`,
+        `Connection rejected: No companyId for non-global user, User: ${user.id}, Role: ${user.role}`,
       );
       emitSocketError(client, SOCKET_ERROR_MESSAGES.AUTH_FAILED, 401);
       client.disconnect();
       return;
     }
 
-    const userRoom = getUserRoom(user._id);
+    const userRoom = getUserRoom(user.id);
     void client.join(userRoom);
-    this.logger.debug(`User ${user._id} joined room: ${userRoom}`);
+    this.logger.debug(`User ${user.id} joined room: ${userRoom}`);
 
     if (user.role && user.companyId) {
       const roleRoom = getRoleRoom(user.role, user.companyId);
       void client.join(roleRoom);
-      this.logger.debug(`User ${user._id} joined role room: ${roleRoom}`);
+      this.logger.debug(`User ${user.id} joined role room: ${roleRoom}`);
     }
 
     this.logger.info(
-      `Client connected successfully: ${client.id}, User: ${user._id}`,
+      `Client connected successfully: ${client.id}, User: ${user.id}`,
     );
   }
 
@@ -163,9 +120,9 @@ export class SocketGateway
     const user = client.user;
     if (user) {
       this.logger.info(
-        `Client disconnected: ${client.id}, User: ${user._id}, Company: ${user.companyId}, Role: ${user.role}`,
+        `Client disconnected: ${client.id}, User: ${user.id}, Company: ${user.companyId}, Role: ${user.role}`,
       );
-      this.rateLimiter.clearSocket(user._id, client.id);
+      this.rateLimiter.clearSocket(user.id, client.id);
     } else {
       this.logger.info(`Client disconnected (unauthenticated): ${client.id}`);
     }
@@ -193,7 +150,7 @@ export class SocketGateway
       return;
     }
 
-    if (!this.rateLimiter.canSendRequest(user._id, client.id)) {
+    if (!this.rateLimiter.canSendRequest(user.id, client.id)) {
       emitSocketError(client, SOCKET_ERROR_MESSAGES.RATE_LIMIT_EXCEEDED, 429);
       return;
     }
@@ -202,6 +159,13 @@ export class SocketGateway
   emitToUser(userId: string, event: string, payload: unknown): void {
     const room = getUserRoom(userId);
     this.server.to(room).emit(event, payload);
+  }
+
+  disconnectUser(userId: string): void {
+    const room = getUserRoom(userId);
+    // Local sockets directly: other instances are reached through Redis, which may be down.
+    this.server?.local.in(room).disconnectSockets(true);
+    this.server?.in(room).disconnectSockets(true);
   }
 
   emitToUsers(userIds: string[], event: string, payload: unknown): void {

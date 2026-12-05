@@ -1,37 +1,19 @@
 import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { PassportModule } from '@nestjs/passport';
-import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
-import { JwtStrategy } from './strategies/jwt.strategy';
-import { LocalStrategy } from './strategies/local.strategy';
-import { UsersRepository } from '../users/repository/users.repository';
-import { User } from '../entities/user.entity';
-import ms from 'ms';
-import { jwtConfig } from '../../../config/jwt.config';
+import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
+import { JwtAuth } from './providers/jwt-auth.provider.js';
+import { TypeOrmRefreshTokenStore } from './stores/typeorm-refresh-token.store.js';
+import { UsersRepository } from '../users/repository/users.repository.js';
+import { User } from '../entities/user.entity.js';
+import { RefreshToken } from '../entities/refresh-token.entity.js';
+import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
+import './authentication.types.js';
 
 @Module({
-  imports: [
-    PassportModule,
-    TypeOrmModule.forFeature([User]),
-    JwtModule.registerAsync({
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
-        const config = jwtConfig(configService);
-        const expiresInSeconds = ms(config.accessExpiresIn as ms.StringValue);
-        return {
-          secret: config.secret,
-          signOptions: {
-            expiresIn: Math.floor(expiresInSeconds / 1000),
-          },
-        };
-      },
-    }),
-  ],
+  imports: [TypeOrmModule.forFeature([User, UserFcmToken, RefreshToken])],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, LocalStrategy, UsersRepository],
+  providers: [AuthService, JwtAuth, TypeOrmRefreshTokenStore, UsersRepository],
   exports: [AuthService],
 })
 export class AuthModule {}
