@@ -98,7 +98,8 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 | `/api/v1/forget-password/verify-reset-code` | POST   | Verify reset code                 |
 | `/api/v1/forget-password/reset-password`    | PUT    | Reset password after verification |
 
-- `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered. A code is sent only to existing accounts, at most once every 2 minutes and 5 times per hour.
+- `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered, and equally fast: the email is sent in the background. A code is sent only to existing accounts, at most once every 2 minutes and 5 times per hour. `resend-reset-code` works only while a code is pending.
+- The code is generated when the email is sent, and only its hash is stored. If sending fails and is retried, the retry sends a new code that replaces the old one. A request not sent within 10 minutes is dropped; the user asks again.
 - The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires.
 - Wrong attempts are counted in Redis. While Redis is unavailable, `verify-reset-code` answers `500` and checks no code, so the attempt limit is never skipped.
 - These endpoints are limited to 5 requests per minute per IP.
@@ -290,7 +291,22 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 - `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.
 - WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
-- The welcome email after user creation is sent in the background; reset-code emails are sent during the request.
+- The welcome email and reset-code emails are sent in the background, through the outbox.
+
+---
+
+# Email
+
+Emails are sent with [`@nestjs/mail`](https://docs.nestjs.com/application/mail), from outbox consumers only. Templates live in `src/shared/email/templates` (a shared `layout.html`, and an `.html` and a `.txt` part per mail); values are HTML-escaped, and the build copies the templates to `dist`.
+
+| Variable          | Meaning                                                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAIL_TRANSPORT`  | `smtp` sends through `SMTP_URL`; `log` only logs recipient and subject. Default `smtp` in production, where `log` is refused, and `log` elsewhere. |
+| `SMTP_URL`        | `smtps://user:password@host:465`, or `smtp://...:587` (STARTTLS required). Needed with `smtp`.                                                     |
+| `MAIL_FROM`       | Sender address. Required in production.                                                                                                            |
+| `MAIL_BRAND_NAME` | Sender name and email header. Default `Backend API`.                                                                                               |
+
+Any SMTP provider works (Amazon SES, Postmark, SendGrid, Resend, Brevo and others all offer SMTP).
 
 ---
 
@@ -307,12 +323,13 @@ Every HTTP route is limited per client address and per route with [`@nestjs/thro
 
 Work that must happen after a database change uses a transactional outbox ([`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox)): the message is written in the same transaction as the change, and a relay in each instance publishes it after commit, with retries and a dead-letter table. Its tables live in the `nest_outbox` schema, created by our TypeORM migrations (the store does not migrate itself).
 
-| Topic                  | Written by                 | Consumers                                  |
-| ---------------------- | -------------------------- | ------------------------------------------ |
-| `notification.created` | `POST /notifications/send` | `notification-socket`, `notification-push` |
-| `user.created`         | `POST /admin-dashboard`    | `welcome-email`                            |
+| Topic                           | Written by                                                   | Consumers                                  |
+| ------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| `notification.created`          | `POST /notifications/send`                                   | `notification-socket`, `notification-push` |
+| `user.created`                  | `POST /admin-dashboard`                                      | `welcome-email`                            |
+| `password.reset-code-requested` | `POST /forget-password/send-reset-code`, `resend-reset-code` | `reset-code-email`                         |
 
-Messages carry ids only; consumers load the record and resolve recipients from the database. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the provider rejects (4xx) goes there at once. Email requests time out after 10 seconds.
+Messages carry ids only; consumers load the record and resolve recipients from the database. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the mail server refuses for good (an SMTP 5xx reply, a bad address or template) goes there at once. Each send is one attempt: the outbox is the only retry layer, and the outbox aborts a send that outlives its handler timeout.
 
 Scheduled jobs (`@nestjs/schedule`) run on one instance at a time and never overlap, through [`@nestjs/locks`](https://docs.nestjs.com/reliability/locks) with locks in the `locks` table:
 
@@ -336,13 +353,13 @@ Requests, socket events, scheduled jobs, database queries, errors and logs are r
 
 Custom metrics, with fixed labels only:
 
-| Metric                                                   | Type                        | Labels                                                          |
-| -------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- |
-| `notification_deliveries_total`                          | counter                     | `channel` (`socket`, `push`), `outcome` (`delivered`, `failed`) |
-| `push_tokens_removed_total`                              | counter                     |                                                                 |
-| `welcome_emails_total`                                   | counter                     | `outcome` (`sent`, `rejected`, `failed`)                        |
-| `notifications_deleted_total`                            | counter                     |                                                                 |
-| `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                 |
+| Metric                                                   | Type                        | Labels                                                                     |
+| -------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------- |
+| `notification_deliveries_total`                          | counter                     | `channel` (`socket`, `push`), `outcome` (`delivered`, `failed`)            |
+| `push_tokens_removed_total`                              | counter                     |                                                                            |
+| `emails_total`                                           | counter                     | `mail` (`welcome`, `reset-code`), `outcome` (`sent`, `rejected`, `failed`) |
+| `notifications_deleted_total`                            | counter                     |                                                                            |
+| `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                            |
 
 An unhandled rejection or uncaught exception is logged, then the app shuts down (closing connections and sending the last telemetry) and exits with code 1, after at most 5 seconds. The process manager restarts it.
 
@@ -373,7 +390,7 @@ docker run --rm --env-file <production env file> api-postgre-sql npm run migrati
 docker run --rm --env-file <production env file> api-postgre-sql npm run seed:prod            # once, after the first migration
 ```
 
-`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. It never reads the app's `.env`, so it cannot reach Supabase, Brevo or Firebase: email, push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
+`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. It never reads the app's `.env`, so it cannot reach Supabase, an SMTP server or Firebase: emails are only logged (recipient and subject), and push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
 
 ```bash
 export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
@@ -418,7 +435,7 @@ npm test            # unit tests (Vitest)
 npm run test:e2e    # end-to-end tests against PostgreSQL and Redis
 ```
 
-The e2e tests need a disposable PostgreSQL and Redis. They never read `.env`: with `NODE_ENV=test` the app ignores the env file, and `test/setup-e2e.ts` points it at local services (override with `E2E_DATABASE_URL` and `E2E_REDIS_URL`). Emails are captured in memory, and FCM and Observe stay disabled. The outbox relay runs as in production, so tests wait for background delivery; `test/lock-store.e2e-spec.ts` runs the `@nestjs/locks` store contract against PostgreSQL (about 30 seconds, mostly real-time expiry cases).
+The e2e tests need a disposable PostgreSQL and Redis. They never read `.env`: with `NODE_ENV=test` the app ignores the env file, and `test/setup-e2e.ts` points it at local services (override with `E2E_DATABASE_URL` and `E2E_REDIS_URL`). Emails are captured by `@nestjs/mail`'s `InMemoryMailTransport` (`ctx.mailbox`), and FCM and Observe stay disabled. The outbox relay runs as in production, so tests wait for background delivery; `test/lock-store.e2e-spec.ts` runs the `@nestjs/locks` store contract against PostgreSQL (about 30 seconds, mostly real-time expiry cases).
 
 ```bash
 docker run -d --rm --name api-e2e-pg -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=e2e -p 127.0.0.1:55432:5432 postgres:17-alpine
