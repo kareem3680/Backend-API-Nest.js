@@ -1,6 +1,6 @@
 # Audit Backlog
 
-Findings from the production audit, with their status. Stages A to H and the final polish (P0 to P8) are done on branch `audit/stages-a-b`; the summary is in [AUDIT_REPORT.md](AUDIT_REPORT.md). Items not marked resolved or accepted are open for follow-up work.
+Findings from the production audit, with their status. Stages A to H and the final polish (P0 to P9) are done on branch `audit/stages-a-b`; the summary is in [AUDIT_REPORT.md](AUDIT_REPORT.md). Items not marked resolved or accepted are open for follow-up work.
 
 ## Found in Stage C
 

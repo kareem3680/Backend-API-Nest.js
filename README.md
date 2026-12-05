@@ -470,7 +470,7 @@ docker run --rm --env-file <production env file> api-postgre-sql npm run migrati
 docker run --rm --env-file <production env file> api-postgre-sql npm run seed:prod            # once, after the first migration
 ```
 
-`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. It never reads the app's `.env`, so it cannot reach Supabase, an SMTP server or Firebase: emails are only logged (recipient and subject), and push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
+`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. Compose reads `.env` only to fill in its `${...}` variables; none of the app's settings there reach the containers, so the stack cannot reach Supabase, an SMTP server or Firebase: emails are only logged (recipient and subject), and push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
 
 ```bash
 export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
