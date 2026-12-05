@@ -384,7 +384,10 @@ Custom metrics, with fixed labels only:
 | `push_tokens_removed_total`                              | counter                     |                                                                            |
 | `emails_total`                                           | counter                     | `mail` (`welcome`, `reset-code`), `outcome` (`sent`, `rejected`, `failed`) |
 | `notifications_deleted_total`                            | counter                     |                                                                            |
+| `outbox_failures_total`                                  | counter                     | `topic`, `outcome` (`retried`, `dead_lettered`)                            |
 | `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                            |
+
+A failing scheduled job throws out of its handler, so Observe records the failed run with its error. Outbox consumers (welcome and reset-code emails, notification delivery) run in the outbox relay, which Observe does not trace, so their errors cannot be captured as error events: a failure shows up as the relay's warning log line and in `outbox_failures_total`, and a message that runs out of retries also in `outbox_dead_letters`. Alert on `outbox_failures_total{outcome="dead_lettered"}`.
 
 An unhandled rejection or uncaught exception is logged, then the app shuts down (closing connections and sending the last telemetry) and exits with code 1, after at most 5 seconds. The process manager restarts it.
 
