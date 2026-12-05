@@ -23,6 +23,7 @@ import { ObservabilityModule } from './shared/observability/observability.module
 import { OutboxStoreModule } from './shared/outbox/outbox-store.module.js';
 import { LockStoreModule } from './shared/locks/lock-store.module.js';
 import { CacheModule } from './shared/cache/cache.module.js';
+import { RedisThrottlerStorage } from './shared/cache/redis-throttler.storage.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { SocketModule } from './shared/socket/socket.module.js';
 import { PushModule } from './shared/push/push.module.js';
@@ -71,10 +72,14 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
+      inject: [ConfigService, RedisThrottlerStorage],
+      useFactory: (
+        configService: ConfigService,
+        storage: RedisThrottlerStorage,
+      ) => {
         const config = appConfig(configService);
         return {
+          storage,
           throttlers: [
             {
               ttl: config.throttleTtl,

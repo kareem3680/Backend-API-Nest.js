@@ -52,13 +52,26 @@ export class CacheService {
     ttl: number,
     namespace?: string,
   ): Promise<number> {
-    const count = await (
-      await this.redisClient()
-    ).eval(INCREMENT_WITH_TTL, {
-      keys: [this.buildKey(key, namespace)],
-      arguments: [String(ttl)],
-    });
+    const count = await this.evalOrFail(
+      INCREMENT_WITH_TTL,
+      [key],
+      [String(ttl)],
+      namespace,
+    );
     return Number(count);
+  }
+
+  /** Runs a Lua script on namespaced keys; throws while Redis is unavailable. */
+  async evalOrFail(
+    script: string,
+    keys: string[],
+    args: string[],
+    namespace?: string,
+  ): Promise<unknown> {
+    return (await this.redisClient()).eval(script, {
+      keys: keys.map((key) => this.buildKey(key, namespace)),
+      arguments: args,
+    });
   }
 
   async deleteCounter(key: string, namespace?: string): Promise<void> {

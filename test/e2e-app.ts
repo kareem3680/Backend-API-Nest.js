@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { AuthService } from '../src/modules/identity/auth/auth.service.js';
+import { CacheService } from '../src/shared/cache/cache.service.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import type { UserRole } from '../src/common/constants/index.js';
@@ -17,18 +18,31 @@ export interface E2eContext {
   url: string;
 }
 
-export async function createE2eApp(): Promise<E2eContext> {
+// `env` overrides variables while the app is built, e.g. a REDIS_URL nothing listens on.
+export async function createE2eApp(
+  env: Record<string, string> = {},
+): Promise<E2eContext> {
+  const saved = { ...process.env };
+  Object.assign(process.env, env);
   const mailbox = new InMemoryMailTransport();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(MailTransport)
-    .useValue(mailbox)
-    .overrideProvider(PasswordHasher)
-    .useValue(new PasswordHasher({ logN: 10 }))
-    .compile();
+  let app: NestExpressApplication;
+  try {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MailTransport)
+      .useValue(mailbox)
+      .overrideProvider(PasswordHasher)
+      .useValue(new PasswordHasher({ logN: 10 }))
+      .compile();
 
-  const app = moduleRef.createNestApplication<NestExpressApplication>();
-  configureApp(app);
-  await app.listen(0, '127.0.0.1');
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+  } finally {
+    process.env = saved;
+  }
+  if (!env.REDIS_URL) {
+    await resetRateLimits(app.get(CacheService));
+  }
 
   return {
     app,
@@ -36,6 +50,15 @@ export async function createE2eApp(): Promise<E2eContext> {
     mailbox,
     url: await app.getUrl(),
   };
+}
+
+// Rate-limit counters live in the shared Redis: each app starts with none, as one instance would.
+export async function resetRateLimits(cache: CacheService): Promise<void> {
+  await cache.evalOrFail(
+    "for _, key in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', key) end",
+    [],
+    ['dev:throttle:*'],
+  );
 }
 
 const runId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;

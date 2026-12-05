@@ -3,6 +3,7 @@ import { CacheModule as NestCacheModule } from '@nestjs/cache-manager';
 import { ConfigService } from '@nestjs/config';
 import { createKeyv } from '@keyv/redis';
 import { CacheService } from './cache.service.js';
+import { RedisThrottlerStorage } from './redis-throttler.storage.js';
 import { redisConfig } from '../../config/redis.config.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 
@@ -47,7 +48,7 @@ const COMMAND_TIMEOUT_MS = 500;
       },
     }),
   ],
-  providers: [CacheService],
-  exports: [CacheService],
+  providers: [CacheService, RedisThrottlerStorage],
+  exports: [CacheService, RedisThrottlerStorage],
 })
 export class CacheModule {}
