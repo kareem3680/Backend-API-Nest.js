@@ -32,15 +32,3 @@ function sanitizeErrorMessage(message: string): string {
 
   return cleaned || 'An error occurred';
 }
-
-export function createSocketError(
-  message: string,
-  code: number,
-  details: unknown = null,
-): { message: string; code: number; details: unknown } {
-  return {
-    message,
-    code,
-    details,
-  };
-}

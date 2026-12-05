@@ -3,7 +3,6 @@ import type {
   UserTokenInfo,
 } from './interfaces/push.interface.js';
 
-/** Sends push notifications to users' devices. */
 export abstract class PushSender {
   /** False when the provider has no credentials: nothing would be sent. */
   abstract isEnabled(): boolean;

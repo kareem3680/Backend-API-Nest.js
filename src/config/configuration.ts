@@ -1,4 +1,3 @@
-import { registerAs } from '@nestjs/config';
 import { ConfigService } from '@nestjs/config';
 
 export interface AppConfig {
@@ -35,12 +34,3 @@ export const appConfig = (configService: ConfigService): AppConfig => ({
   throttleLimit: configService.get<number>('THROTTLE_LIMIT', 100),
   trustProxy: parseTrustProxy(configService.get<string>('TRUST_PROXY')),
 });
-
-export default registerAs('app', (): AppConfig => ({
-  nodeEnv: process.env.NODE_ENV || 'development',
-  port: parseInt(process.env.PORT || '8000', 10),
-  allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
-  throttleTtl: parseInt(process.env.THROTTLE_TTL || '60000', 10),
-  throttleLimit: parseInt(process.env.THROTTLE_LIMIT || '100', 10),
-  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
-}));

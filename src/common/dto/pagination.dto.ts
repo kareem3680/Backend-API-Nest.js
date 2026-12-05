@@ -50,7 +50,3 @@ export class PaginationDto {
   @IsString()
   populate?: string;
 }
-
-export interface DynamicQuery {
-  [key: string]: unknown;
-}

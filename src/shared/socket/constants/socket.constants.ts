@@ -4,8 +4,6 @@ export const SOCKET_ROOM_PREFIXES = {
 } as const;
 
 export const SOCKET_EVENTS = {
-  CONNECT: 'connect',
-  DISCONNECT: 'disconnect',
   NEW_NOTIFICATION: 'newNotification',
   NOTIFICATION_READ: 'notificationRead',
   NOTIFICATIONS_READ: 'notificationsRead',
@@ -18,11 +16,7 @@ export const SOCKET_ERROR_MESSAGES = {
   AUTH_REQUIRED: 'Authentication required',
   AUTH_FAILED: 'Authentication failed',
   RATE_LIMIT_EXCEEDED: 'Too many requests, please slow down',
-  INTERNAL_ERROR: 'Internal server error',
 } as const;
 
-export type SocketRoomPrefix =
-  (typeof SOCKET_ROOM_PREFIXES)[keyof typeof SOCKET_ROOM_PREFIXES];
-export type SocketEvent = (typeof SOCKET_EVENTS)[keyof typeof SOCKET_EVENTS];
 export type SocketErrorMessage =
   (typeof SOCKET_ERROR_MESSAGES)[keyof typeof SOCKET_ERROR_MESSAGES];

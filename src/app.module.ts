@@ -30,7 +30,7 @@ import { PushModule } from './shared/push/push.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { HealthModule } from './shared/health/health.module.js';
-import configuration, { appConfig } from './config/configuration.js';
+import { appConfig } from './config/configuration.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { createObserveModule } from '@nestjs/observe';
@@ -46,7 +46,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [configuration],
       envFilePath: '.env',
       ignoreEnvFile: process.env.NODE_ENV === 'test',
     }),
