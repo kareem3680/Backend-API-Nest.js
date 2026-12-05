@@ -152,20 +152,23 @@ describe('Outbox delivery (e2e)', () => {
     ).resolves.toBe(0);
   });
 
-  it('sends the welcome email through the outbox after sign-up', async () => {
+  it('sends the welcome email through the outbox after user creation', async () => {
     const email = `welcome-${Date.now()}@user.test`;
+    const { accessToken } = await tokensFor(ctx, superAdmin);
 
     const res = await request(ctx.app.getHttpServer())
-      .post(api('/auth/sign-up'))
+      .post(api('/admin-dashboard'))
       .send({
         name: 'Welcome',
         email,
         password: 'Passw0rd',
         passwordConfirmation: 'Passw0rd',
+        role: 'user',
+        companyId: companyA.id,
       })
+      .set({ Authorization: `Bearer ${accessToken}` })
       .expect(201);
-    const userId = (res.body as { data: { user: { id: string } } }).data.user
-      .id;
+    const userId = (res.body as { data: { id: string } }).data.id;
 
     const mail = await waitFor(async () =>
       ctx.sentEmails.find((sent) => sent.email === email),

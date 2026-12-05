@@ -58,26 +58,13 @@ Sorting, field selection and filtering accept only the entity's own fields (came
 | Endpoint                  | Method | Description                                   |
 | ------------------------- | ------ | --------------------------------------------- |
 | `/api/v1/auth/refresh`    | POST   | Exchange a refresh token for a new token pair |
-| `/api/v1/auth/sign-up`    | POST   | Register a new user                           |
 | `/api/v1/auth/log-in`     | POST   | Login (email + password)                      |
 | `/api/v1/auth/log-out`    | POST   | Logout                                        |
 | `/api/v1/profile/me`      | GET    | Get current user data                         |
 | `/api/v1/profile/me`      | PATCH  | Update current user data                      |
 | `/api/v1/update-password` | PATCH  | Change current user's password                |
 
-## Sign-Up Request Example
-
-```json
-{
-  "name": "Admin Name",
-  "email": "admin@example.com",
-  "profileImage": "",
-  "phone": "+11234567890",
-  "password": "Password000",
-  "passwordConfirmation": "Password000",
-  "position": "Director"
-}
-```
+There is no self-registration: an `admin` or the `super-admin` creates users through `POST /api/v1/admin-dashboard`, and the seed script creates the `super-admin` (see Seeding the Super Admin).
 
 ## Log-In Request Example
 
@@ -303,7 +290,7 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 - `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.
 - WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
-- The welcome email after sign-up or user creation is sent in the background; reset-code emails are sent during the request.
+- The welcome email after user creation is sent in the background; reset-code emails are sent during the request.
 
 ---
 
@@ -320,10 +307,10 @@ Every HTTP route is limited per client address and per route with [`@nestjs/thro
 
 Work that must happen after a database change uses a transactional outbox ([`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox)): the message is written in the same transaction as the change, and a relay in each instance publishes it after commit, with retries and a dead-letter table. Its tables live in the `nest_outbox` schema, created by our TypeORM migrations (the store does not migrate itself).
 
-| Topic                  | Written by                                    | Consumers                                  |
-| ---------------------- | --------------------------------------------- | ------------------------------------------ |
-| `notification.created` | `POST /notifications/send`                    | `notification-socket`, `notification-push` |
-| `user.created`         | `POST /auth/sign-up`, `POST /admin-dashboard` | `welcome-email`                            |
+| Topic                  | Written by                 | Consumers                                  |
+| ---------------------- | -------------------------- | ------------------------------------------ |
+| `notification.created` | `POST /notifications/send` | `notification-socket`, `notification-push` |
+| `user.created`         | `POST /admin-dashboard`    | `welcome-email`                            |
 
 Messages carry ids only; consumers load the record and resolve recipients from the database. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the provider rejects (4xx) goes there at once. Email requests time out after 10 seconds.
 

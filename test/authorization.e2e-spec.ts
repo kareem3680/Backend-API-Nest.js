@@ -43,7 +43,6 @@ const id = randomUUID();
 
 const PUBLIC_ROUTES: [Method, string][] = [
   ['get', '/'],
-  ['post', '/auth/sign-up'],
   ['post', '/auth/log-in'],
   ['post', '/auth/refresh'],
   ['post', '/forget-password/send-reset-code'],
@@ -197,6 +196,10 @@ describe('Authorization (e2e)', () => {
       .expect(403);
   });
 
+  it('serves no self-registration', async () => {
+    await call('post', '/auth/sign-up', 'guest').expect(404);
+  });
+
   it('covers every route the app serves', () => {
     const normalize = (route: string) =>
       route.replaceAll(id, ':param').replace(/:[A-Za-z]+/g, ':param');
@@ -223,7 +226,7 @@ describe('Authorization (e2e)', () => {
         : [],
     );
 
-    expect(served).toHaveLength(34);
+    expect(served).toHaveLength(33);
     expect(new Set(covered)).toEqual(new Set(served));
   });
 });

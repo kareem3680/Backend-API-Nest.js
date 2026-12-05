@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  UnauthorizedException,
-  ConflictException,
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import {
   AuthenticationError,
@@ -10,14 +6,10 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import * as bcrypt from 'bcryptjs';
-import { Outbox } from '@nestjs/outbox';
-import type { EntityManager } from 'typeorm';
-import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
-import { userCreatedMessage } from '../users/consumers/welcome-email.consumer.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
@@ -41,7 +33,6 @@ export class AuthService {
   constructor(
     private usersRepository: UsersRepository,
     private tokenService: TokenService,
-    private outbox: Outbox<EntityManager>,
     private socketGateway: SocketGateway,
     private passwordHasher: PasswordHasher,
   ) {}
@@ -89,46 +80,6 @@ export class AuthService {
       await this.storePasswordHash(user, password, stored);
     }
     return valid;
-  }
-
-  async signup(signupDto: SignupDto): Promise<AuthResponseDto> {
-    if (signupDto.password !== signupDto.passwordConfirmation) {
-      throw new ConflictException(
-        'Password confirmation does not match password',
-      );
-    }
-
-    const existingUser = await this.usersRepository.findByEmail(
-      signupDto.email,
-    );
-    if (existingUser) {
-      throw new ConflictException('Email already in use');
-    }
-
-    const { ...userData } = signupDto;
-    const user = await this.usersRepository.createUserWithJobId(
-      {
-        ...userData,
-        password: await this.passwordHasher.hash(signupDto.password),
-        role: 'user',
-      },
-      (manager, created) =>
-        this.outbox.add(manager, userCreatedMessage(created.id)),
-    );
-    this.outbox.notify();
-
-    const tokens = await this.issueTokens(user);
-
-    this.logger.info('User registered successfully', { userId: user.id });
-
-    const response = new AuthResponseDto();
-    response.user = plainToInstance(UserResponseDto, user, {
-      excludeExtraneousValues: true,
-    });
-    response.accessToken = tokens.accessToken;
-    response.refreshToken = tokens.refreshToken;
-
-    return response;
   }
 
   async login(loginDto: LoginDto): Promise<AuthResponseDto> {
