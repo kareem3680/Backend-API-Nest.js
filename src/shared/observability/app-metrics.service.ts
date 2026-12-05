@@ -5,6 +5,7 @@ export type DeliveryChannel = 'socket' | 'push';
 export type DeliveryOutcome = 'delivered' | 'failed';
 export type EmailKind = 'welcome' | 'reset-code';
 export type EmailOutcome = 'sent' | 'rejected' | 'failed';
+export type OutboxFailureOutcome = 'retried' | 'dead_lettered';
 
 export interface OutboxSnapshot {
   pending: number;
@@ -57,6 +58,16 @@ export class AppMetrics {
         description: 'Notifications deleted by the retention job',
       })
       .increment(count);
+  }
+
+  /** `topic` comes from our own code, so it stays a short fixed list. */
+  outboxFailures(topic: string, outcome: OutboxFailureOutcome): void {
+    this.tracer
+      .counter<'topic' | 'outcome'>('outbox_failures_total', {
+        description: 'Outbox deliveries that failed, by topic and what follows',
+        labels: ['topic', 'outcome'],
+      })
+      .increment({ topic, outcome });
   }
 
   // Store-wide values: every instance reads the same ones, so the highest is kept.

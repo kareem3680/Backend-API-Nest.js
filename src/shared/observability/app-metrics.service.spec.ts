@@ -34,6 +34,19 @@ describe('AppMetrics', () => {
     expect(increment).not.toHaveBeenCalled();
   });
 
+  it('counts outbox failures by topic and outcome only', () => {
+    metrics.outboxFailures('user.created', 'dead_lettered');
+
+    expect(tracer.counter).toHaveBeenCalledWith(
+      'outbox_failures_total',
+      expect.objectContaining({ labels: ['topic', 'outcome'] }),
+    );
+    expect(increment).toHaveBeenCalledWith({
+      topic: 'user.created',
+      outcome: 'dead_lettered',
+    });
+  });
+
   it('reports store-wide outbox values as peak gauges', () => {
     metrics.outbox({ pending: 4, deadLetters: 1, lagMs: 250 });
 

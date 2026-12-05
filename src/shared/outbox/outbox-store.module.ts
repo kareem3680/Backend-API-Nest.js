@@ -4,6 +4,7 @@ import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { DataSource } from 'typeorm';
 import { OutboxHousekeepingJob } from './outbox-housekeeping.job.js';
 import { OutboxMetricsSampler } from './outbox-metrics.sampler.js';
+import { OutboxFailureMetrics } from './outbox-failure.metrics.js';
 import { DeadLettersController } from './dead-letters.controller.js';
 import { DeadLetterPolicy } from './dead-letter.policy.js';
 
@@ -14,6 +15,7 @@ import { DeadLetterPolicy } from './dead-letter.policy.js';
     DeadLetterPolicy,
     OutboxHousekeepingJob,
     OutboxMetricsSampler,
+    OutboxFailureMetrics,
     {
       provide: PostgresOutboxStore,
       inject: [DataSource, OutboxStorage],
