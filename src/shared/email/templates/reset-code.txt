@@ -1,3 +1,10 @@
 Hello {{ name }},
 
 {{#if resent}}Your new reset code is{{else}}Your reset code is{{/if}} {{ code }}. It expires in {{ minutes }} minutes.
+
+Enter this code in the app to choose a new password.
+
+Keep this code private. Never share it with anyone; we will never ask you for it. If you didn't request a password reset, you can ignore this email.
+
+{{ brand }}
+This is an automated message; please don't reply to it.

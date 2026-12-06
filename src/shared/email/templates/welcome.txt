@@ -2,3 +2,10 @@ Hello {{ name }},
 
 Your account has been successfully created!
 Thank you for joining us.
+
+You can sign in to the app with this email address.
+
+Didn't expect this email? Contact your administrator, who created this account.
+
+{{ brand }}
+This is an automated message; please don't reply to it.

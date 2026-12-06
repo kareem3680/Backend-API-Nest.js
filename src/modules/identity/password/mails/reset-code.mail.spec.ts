@@ -41,6 +41,18 @@ describe('ResetCodeMail', () => {
     expect(mail.text).toContain('Your reset code is 123456.');
   });
 
+  it('shows the code as its own block and keeps a plain-text fallback', async () => {
+    const mail = await mailer.render(ResetCodeMail, { data });
+
+    expect(mail.html).toMatch(
+      /<td class="code"[^>]*dir="ltr"[^>]*>123456<\/td>/,
+    );
+    expect(mail.html).toContain('It expires in 10 minutes.');
+    expect(mail.html).toContain('Keep this code private.');
+    expect(mail.text).toContain('Keep this code private.');
+    expect(mail.text).not.toContain('<');
+  });
+
   it('renders in Arabic, right to left, for the Arabic locale', async () => {
     const mail = await mailer.render(ResetCodeMail, {
       data: { ...data, resent: true },

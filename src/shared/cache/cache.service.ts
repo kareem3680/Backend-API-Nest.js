@@ -62,7 +62,7 @@ export class CacheService implements OnModuleInit, BeforeApplicationShutdown {
       client.close().then(() => true),
       delay(CLOSE_WAIT_MS, false, { ref: false }),
     ]);
-    if (!closed) client.destroy();
+    if (!closed) void client.destroy();
   }
 
   private buildKey(key: string, namespace?: string): string {
