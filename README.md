@@ -380,7 +380,7 @@ Any SMTP provider works (Amazon SES, Postmark, SendGrid, Resend, Brevo and other
 Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute and each `/forget-password/*` route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
 
 - The client address comes from `X-Forwarded-For` as far as `TRUST_PROXY` allows (Express `trust proxy`). The default, `1`, trusts one reverse proxy or load balancer: the address it added. Set the number of proxies when there are more, or their addresses (`10.0.0.0/8, loopback`), and `false` when clients connect directly. A setting that trusts more hops than really exist lets a client send its own `X-Forwarded-For` and get a fresh limit with each address; `true` is refused at startup for that reason.
-- Counters live in Redis, shared by every instance, in a fixed window per client, route and limit; past the limit the client is blocked for the rest of the window. While Redis is unavailable each instance counts in its own memory, so limits still hold per instance (and each request waits up to 250 ms for Redis first).
+- Counters live in Redis, shared by every instance, in a fixed window per client, route and limit; past the limit the client is blocked for the rest of the window. While Redis is unavailable each instance counts in its own memory, so limits still hold per instance; requests do not wait for Redis to reconnect.
 
 ---
 
@@ -454,7 +454,7 @@ Two public probes ([`@nestjs/terminus`](https://docs.nestjs.com/reliability/term
 
 The body lists only each check's status (`{ "status": "ok", "checks": { "database": "up", "cache": "up" } }`); failure details go to the server log. On `SIGTERM` both answer `503` for 3 seconds before the app closes, so a load balancer stops sending traffic first. HTTP keep-alive lasts 65 seconds, longer than a load balancer's idle timeout.
 
-Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the reset-code attempt counter. It is optional for everything else: while it is down, cached requests read from the database (about 1 second slower, since each cache call waits 250 ms for Redis), `/ready` reports `degraded`, and the client reconnects in the background.
+Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the reset-code attempt counter. It is optional for everything else: while it is down, cached requests read from the database without waiting for Redis, `/ready` reports `degraded`, and the client reconnects in the background. At startup the app waits up to `REDIS_CONNECT_TIMEOUT` (5000 ms by default) for the first connection; a remote Redis (a hosted one such as Redis Cloud) needs several hundred milliseconds for it. A Redis that stops answering costs each call at most 500 ms (the command timeout).
 
 With several instances, Redis also carries Socket.io traffic between them ([`@socket.io/redis-adapter`](https://docs.nestjs.com/websockets/adapter)): a notification or a forced disconnect (log-out, password change, deactivation) reaches the user's sockets on every instance. While Redis is down each instance still serves and disconnects its own sockets. Clients connect with `transports: ['websocket']`, or the load balancer needs sticky sessions.
 
