@@ -13,6 +13,7 @@ import { User } from '../entities/user.entity.js';
 import { PasswordResetCode } from '../entities/password-reset-code.entity.js';
 import { PasswordResetRequest } from '../entities/password-reset-request.entity.js';
 import { AuthService, IssuedTokens } from '../auth/auth.service.js';
+import { getSessionError } from '../auth/session-validation.js';
 import { CacheService } from '../../../shared/cache/cache.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
@@ -43,7 +44,7 @@ export class PasswordService {
   ) {}
 
   async sendResetCode(email: string, locale?: string): Promise<void> {
-    const user = await this.userRepository.findOne({ where: { email } });
+    const user = await this.findResettableUser(email);
     if (!user) {
       return;
     }
@@ -52,7 +53,7 @@ export class PasswordService {
   }
 
   async resendResetCode(email: string, locale?: string): Promise<void> {
-    const user = await this.userRepository.findOne({ where: { email } });
+    const user = await this.findResettableUser(email);
     if (!user || !(await this.resetCodes.existsBy({ userId: user.id }))) {
       return;
     }
@@ -61,7 +62,7 @@ export class PasswordService {
   }
 
   async verifyResetCode(email: string, code: string): Promise<void> {
-    const user = await this.userRepository.findOne({ where: { email } });
+    const user = await this.findResettableUser(email);
     const pending =
       user && (await this.resetCodes.findOneBy({ userId: user.id }));
 
@@ -120,7 +121,7 @@ export class PasswordService {
       throw new BadRequestException(t('errors.password.mismatch'));
     }
 
-    const user = await this.userRepository.findOne({ where: { email } });
+    const user = await this.findResettableUser(email);
     const pending =
       user && (await this.resetCodes.findOneBy({ userId: user.id }));
     if (!user || !pending?.verified || this.isResetCodeExpired(pending)) {
@@ -271,6 +272,15 @@ export class PasswordService {
     }
     this.outbox.notify();
     this.logger.info('Reset code requested', { userId: user.id });
+  }
+
+  // A deactivated account, or one of a suspended company, is treated as unknown: no code, no reset.
+  private async findResettableUser(email: string): Promise<User | null> {
+    const user = await this.userRepository.findOne({
+      where: { email },
+      relations: { company: true },
+    });
+    return user && !getSessionError(user) ? user : null;
   }
 
   private isResetCodeExpired(pending: PasswordResetCode): boolean {

@@ -88,5 +88,9 @@
   },
   "engines": {
     "node": ">=26.0.0"
+  },
+  "allowScripts": {
+    "protobufjs": false,
+    "@firebase/util": false
   }
 }

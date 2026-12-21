@@ -8,6 +8,7 @@ import {
 import { Repository } from 'typeorm';
 import { randomInt } from 'crypto';
 import { User } from '../../entities/user.entity.js';
+import { getSessionError } from '../../auth/session-validation.js';
 import { PasswordResetCode } from '../../entities/password-reset-code.entity.js';
 import { ResetCodeMail } from '../mails/reset-code.mail.js';
 import { EmailSender } from '../../../../shared/email/email-sender.service.js';
@@ -64,9 +65,24 @@ export class ResetCodeEmailConsumer {
 
     const user = await this.userRepository.findOne({
       where: { id: userId },
-      select: { id: true, name: true, email: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        active: true,
+        companyId: true,
+        company: { id: true, active: true },
+      },
+      relations: { company: true },
     });
     if (!user?.email) {
+      return;
+    }
+    // The account may have been deactivated, or its company suspended, since the request.
+    if (getSessionError(user)) {
+      this.logger.warn('Reset code request dropped: account cannot sign in', {
+        userId,
+      });
       return;
     }
 

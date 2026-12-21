@@ -55,6 +55,8 @@ npm run seed                # creates the super admin (once)
 npm run start:dev           # http://localhost:8000/api/v1
 ```
 
+Dependencies run no install scripts they were not allowed to: `allowScripts` in `package.json` denies those of `protobufjs` (a version warning) and `@firebase/util` (browser-SDK defaults), which the server does not need. `npm install-scripts ls` lists any new package that asks to run one.
+
 `.env.example` lists every variable the app reads, with a comment for each group. At least set `DATABASE_URL` (or the `DB_*` variables), `REDIS_URL`, `JWT_SECRET` (32 bytes or more), `ALLOWED_ORIGINS`, and `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the seed. Without an SMTP server keep `MAIL_TRANSPORT=log`. Push notifications need `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account (the key may be on one line with `\n` escapes); without them push is off and sockets still deliver. Monitoring needs `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET`, written by `npx @nestjs/observe link`.
 
 The app checks the environment when it starts (`src/config/env.validation.ts`) and refuses to start with an invalid value, naming the variable but never printing its value: `NODE_ENV` is `development`, `production` or `test`; ports, TTLs and limits are positive integers; `DB_SSL` and `DB_MIGRATIONS_RUN` are `true` or `false`; `DATABASE_URL`, `REDIS_URL` and `SMTP_URL` use their own schemes; `LOG_LEVEL` is a winston level; `JWT_SECRET` has at least 32 characters.
@@ -82,7 +84,7 @@ The system has three roles:
 - The `companyId` is taken from the signed-in user, so the client does not need to send it manually (except for global roles).
 - `super-admin` and `admin` are global roles: they have no `companyId` and are not limited to one company. Regular users (`user`) are always scoped to their own company.
 - Only `super-admin` can create admins, grant the `admin` role, or change, activate and deactivate `admin` and `super-admin` accounts. Nobody can change their own account through the admin dashboard.
-- Activation and deactivation operations are available for both companies and users. Deactivating a user (or their company) ends their open WebSocket connections.
+- Activation and deactivation operations are available for both companies and users. Deactivating a user (or their company) ends their open WebSocket connections. Deactivating a user also removes their push device tokens. Changing a user's role reconnects their sockets so they join the rooms of the new role.
 - Deactivating a company blocks sign-in, token refresh, API calls and WebSocket connections for all of its users without changing their own `active` flag, and new users cannot be added to it. Reactivating the company restores access only for users who are individually active.
 
 ---
@@ -159,9 +161,10 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 | `/api/v1/forget-password/verify-reset-code` | POST   | Verify reset code                 |
 | `/api/v1/forget-password/reset-password`    | PUT    | Reset password after verification |
 
-- `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered, and equally fast: the email is sent in the background. A code is sent only to existing accounts, at most once every 2 minutes and 5 times per hour. `resend-reset-code` works only while a code is pending.
+- `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered, and equally fast: the email is sent in the background. A code is sent only to accounts that can sign in (not to a deactivated account or a member of a suspended company), at most once every 2 minutes and 5 times per hour. `resend-reset-code` works only while a code is pending.
 - The code is generated when the email is sent, and only its hash is stored. If sending fails and is retried, the retry sends a new code that replaces the old one. A request not sent within 10 minutes is dropped; the user asks again.
-- The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires.
+- The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires. A code sent before the account was deactivated, or before its company was suspended, can no longer be verified or used.
+- New passwords (reset, change, and accounts created by an admin) have 8 to 128 characters with at least one letter and one number. Existing passwords keep working.
 - Wrong attempts are counted in Redis. While Redis is unavailable, `verify-reset-code` answers `500` and checks no code, so the attempt limit is never skipped.
 - These endpoints are limited to 5 requests per minute per IP.
 
@@ -273,6 +276,17 @@ Accessible by `admin` and `super-admin` (both global). An `admin` can manage onl
 
 `admin` and `super-admin` have no company of their own, so they send the `companyId` of the user's company when creating a `user`.
 
+## Update User Role Request Example
+
+```json
+{
+  "role": "user",
+  "companyId": ""
+}
+```
+
+`companyId` is sent only when an `admin` becomes a `user`: the account joins that company, which must be active, and gets the company's next job id. A `user` promoted to `admin` leaves their company and job id. Sending `companyId` for any other change, or leaving it out when it is needed, answers `400`.
+
 ---
 
 # Notifications Module
@@ -300,7 +314,7 @@ Read state is tracked per recipient: when one user reads a notification, it stay
 | **Socket.io** | Real-time notifications for connected users |
 | **FCM**       | Push notifications for mobile devices       |
 
-`/notifications/send` saves the notification and answers `201` with the same body as before; delivery runs right after, in the background (usually within a second). The notification and its delivery message are written in one transaction, so a saved notification is always delivered, also after a restart. Recipients are resolved at delivery time, within the notification's company. FCM sends go out in batches of 500, and a device token is removed only when FCM reports it as unregistered or invalid. A failed push is logged, not retried, so devices that already got it are not notified twice.
+`/notifications/send` saves the notification and answers `201` with the same body as before; delivery runs right after, in the background (usually within a second). The notification and its delivery message are written in one transaction, so a saved notification is always delivered, also after a restart. Recipients are resolved at delivery time, within the notification's company, and only accounts that can sign in receive anything: deactivated users and members of a suspended company get no socket event and no push. FCM sends go out in batches of 500, and a device token is removed only when FCM reports it as unregistered or invalid. A failed push is logged, not retried, so devices that already got it are not notified twice.
 
 Notifications older than 90 days, read or unread, are deleted every day at 03:00 UTC (see [Background Work](#background-work)).
 
@@ -506,9 +520,10 @@ The app refuses to start while the `nest_outbox` schema is behind the installed 
 
 ## Seeding the Super Admin
 
-`npm run seed` (built, `.env` loaded) or `npm run seed:prod` (from `dist`) creates the `super-admin` account from `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_NAME` (default `Super Admin`). Email and password have no defaults; the password follows the API's rule (at least 5 characters with a letter and a number) and is stored as a scrypt hash.
+`npm run seed` (built, `.env` loaded) or `npm run seed:prod` (from `dist`) creates the `super-admin` account from `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_NAME` (default `Super Admin`). Email and password have no defaults; the password follows the API's rule (8 to 128 characters with a letter and a number) and is stored as a scrypt hash.
 
 - When a `super-admin` already exists, the seed changes nothing and exits successfully, so it is safe to run on every release. To change that account's password, use the API.
+- The `super-admin` cannot be deactivated or demoted through the API (nobody changes their own account, and only the super admin manages admins). If it was deactivated in the database, a plain run reports it and leaves it as it is; `npm run seed -- --reactivate` (or `node dist/seed.js --reactivate`) reactivates it, keeps its password and revokes its earlier sign-ins. It never creates a second `super-admin`.
 - It stops with an error when the email belongs to another user, or when the database is unreachable (no retries).
 - It starts only the database connection: no HTTP server, outbox relay, scheduled jobs or telemetry. It does not run migrations, so run them first.
 

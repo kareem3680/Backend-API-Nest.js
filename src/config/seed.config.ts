@@ -3,11 +3,14 @@ import { plainToInstance } from 'class-transformer';
 import {
   IsEmail,
   IsString,
-  Matches,
   MaxLength,
   MinLength,
   validateSync,
 } from 'class-validator';
+import {
+  IsNewPassword,
+  PASSWORD_MIN_LENGTH,
+} from '../common/utils/password-policy.util.js';
 
 // The same rules as an account created through the API.
 export class SuperAdminSeedConfig {
@@ -19,9 +22,7 @@ export class SuperAdminSeedConfig {
   @IsEmail()
   email!: string;
 
-  @IsString()
-  @MinLength(5)
-  @Matches(/(?=.*[a-zA-Z])(?=.*\d)/)
+  @IsNewPassword()
   password!: string;
 }
 
@@ -46,7 +47,7 @@ export const superAdminSeedConfig = (
   );
   if (invalid.length > 0) {
     throw new Error(
-      `Missing or invalid ${invalid.join(', ')}: the password needs at least 5 characters with a letter and a number`,
+      `Missing or invalid ${invalid.join(', ')}: the password needs at least ${PASSWORD_MIN_LENGTH} characters with a letter and a number`,
     );
   }
   return config;

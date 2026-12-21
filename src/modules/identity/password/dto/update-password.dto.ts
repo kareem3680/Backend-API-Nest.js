@@ -1,15 +1,11 @@
-import { IsString, MinLength, Matches } from 'class-validator';
-import { i18nValidationMessage } from '@nestjs/i18n';
+import { IsString } from 'class-validator';
+import { IsNewPassword } from '../../../../common/utils/password-policy.util.js';
 
 export class UpdatePasswordDto {
   @IsString()
   currentPassword!: string;
 
-  @IsString()
-  @MinLength(5)
-  @Matches(/(?=.*[a-zA-Z])(?=.*\d)/, {
-    message: i18nValidationMessage('validation.passwordStrength'),
-  })
+  @IsNewPassword()
   newPassword!: string;
 
   @IsString()

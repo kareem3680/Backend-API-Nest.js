@@ -5,18 +5,28 @@ import { LoggerService } from './common/utils/logger.util.js';
 
 const logger = new LoggerService('Seed');
 
+const SEED_MESSAGES = {
+  created: 'Super admin created',
+  exists: 'Super admin already exists, left unchanged',
+  reactivated: 'Super admin reactivated; its earlier sign-ins are revoked',
+} as const;
+
 async function seed(): Promise<void> {
   const app = await NestFactory.createApplicationContext(SeedModule, {
     logger: ['error', 'warn'],
   });
   try {
-    const { status, userId } = await app.get(SuperAdminSeeder).run();
-    logger.info(
-      status === 'created'
-        ? 'Super admin created'
-        : 'Super admin already exists, left unchanged',
-      { userId },
-    );
+    const { status, userId } = await app.get(SuperAdminSeeder).run({
+      reactivate: process.argv.includes('--reactivate'),
+    });
+    if (status === 'inactive') {
+      logger.warn(
+        'Super admin exists but is deactivated, left unchanged: run the seed with --reactivate to restore it',
+        { userId },
+      );
+      return;
+    }
+    logger.info(SEED_MESSAGES[status], { userId });
   } finally {
     await app.close();
   }

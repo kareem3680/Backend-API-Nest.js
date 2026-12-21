@@ -139,4 +139,69 @@ describe('Super admin seed (e2e)', () => {
     ]);
     await expect(superAdmins()).resolves.toHaveLength(1);
   });
+
+  describe('a deactivated super admin', () => {
+    const env = {
+      SUPER_ADMIN_EMAIL: 'other@seed.test',
+      SUPER_ADMIN_PASSWORD: 'Second-passw0rd',
+    };
+    const state = async (userId: string) => {
+      const [user] = (await schema.query(
+        `SELECT active, password FROM users WHERE id = $1`,
+        [userId],
+      )) as { active: boolean; password: string }[];
+      const tokens = (await schema.query(
+        `SELECT revoked FROM refresh_tokens WHERE user_id = $1`,
+        [userId],
+      )) as { revoked: boolean }[];
+      return { ...user, revoked: tokens.map((token) => token.revoked) };
+    };
+    let userId: string;
+    let password: string;
+
+    beforeAll(async () => {
+      [{ id: userId, password }] = await superAdmins();
+      await schema.query(`UPDATE users SET active = false WHERE id = $1`, [
+        userId,
+      ]);
+      await schema.query(
+        `INSERT INTO refresh_tokens (id, family_id, user_id, created_at, expires_at, family_expires_at)
+         VALUES ('old-token', 'old-family', $1, now(), now() + interval '1 day', now() + interval '1 day')`,
+        [userId],
+      );
+    });
+
+    it('stays deactivated on a plain seed run, and no other super admin is created', async () => {
+      await expect(seed(env)).resolves.toEqual({ status: 'inactive', userId });
+
+      await expect(state(userId)).resolves.toEqual({
+        active: false,
+        password,
+        revoked: [false],
+      });
+      await expect(superAdmins()).resolves.toHaveLength(1);
+    });
+
+    it('is reactivated only on request, with its earlier sign-ins revoked and its password kept', async () => {
+      const result = await withSeedContext(env, (context) =>
+        context.get(SuperAdminSeeder).run({ reactivate: true }),
+      );
+
+      expect(result).toEqual({ status: 'reactivated', userId });
+      await expect(state(userId)).resolves.toEqual({
+        active: true,
+        password,
+        revoked: [true],
+      });
+      await expect(superAdmins()).resolves.toHaveLength(1);
+    });
+
+    it('leaves an active super admin alone when reactivation is requested', async () => {
+      const result = await withSeedContext(env, (context) =>
+        context.get(SuperAdminSeeder).run({ reactivate: true }),
+      );
+
+      expect(result).toEqual({ status: 'exists', userId });
+    });
+  });
 });

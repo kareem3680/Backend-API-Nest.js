@@ -23,9 +23,13 @@ describe('ResetCodeEmailConsumer', () => {
 
   beforeEach(() => {
     userRepository = {
-      findOne: vi
-        .fn()
-        .mockResolvedValue({ id: 'u1', name: 'Ann', email: 'a@example.com' }),
+      findOne: vi.fn().mockResolvedValue({
+        id: 'u1',
+        name: 'Ann',
+        email: 'a@example.com',
+        active: true,
+        companyId: null,
+      }),
     };
     resetCodes = { upsert: vi.fn().mockResolvedValue(undefined) };
     cacheService = { deleteCounter: vi.fn().mockResolvedValue(undefined) };
@@ -95,6 +99,26 @@ describe('ResetCodeEmailConsumer', () => {
       { userId: 'u1', resent: false },
       contextAt(Date.now() - 11 * 60_000),
     );
+
+    expect(resetCodes.upsert).not.toHaveBeenCalled();
+    expect(emailSender.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['deactivated', { active: false, companyId: null }],
+    [
+      'in a suspended company',
+      { active: true, companyId: 'c1', company: { id: 'c1', active: false } },
+    ],
+  ])('sends no code to an account %s since the request', async (_, state) => {
+    userRepository.findOne.mockResolvedValue({
+      id: 'u1',
+      name: 'Ann',
+      email: 'a@example.com',
+      ...state,
+    });
+
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
 
     expect(resetCodes.upsert).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();

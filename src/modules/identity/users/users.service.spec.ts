@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { UserManagementPolicy } from './policies/user-management.policy.js';
@@ -27,6 +27,8 @@ describe('UsersService account management rules', () => {
   let stored: Map<string, User>;
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
   let tokenService: { revokeAll: ReturnType<typeof vi.fn> };
+  let removeAllFcmTokens: ReturnType<typeof vi.fn>;
+  let changeRoleAndCompany: ReturnType<typeof vi.fn>;
   let service: UsersService;
 
   const admin: UserManagementRequester = {
@@ -55,10 +57,23 @@ describe('UsersService account management rules', () => {
     stored = new Map();
     socketGateway = { disconnectUser: vi.fn() };
     tokenService = { revokeAll: vi.fn().mockResolvedValue(undefined) };
+    removeAllFcmTokens = vi.fn().mockResolvedValue(undefined);
+    changeRoleAndCompany = vi.fn(
+      (id: string, role: User['role'], companyId: string | null) =>
+        Promise.resolve(
+          Object.assign(stored.get(id)!, {
+            role,
+            companyId,
+            jobId: companyId ? 7 : null,
+          }),
+        ),
+    );
     const usersRepository = {
       findOne: vi.fn((id: string) => Promise.resolve(stored.get(id) ?? null)),
       findOneByCondition: vi.fn(),
       getRepository: () => ({ save: (user: User) => Promise.resolve(user) }),
+      removeAllFcmTokens,
+      changeRoleAndCompany,
     };
 
     service = new UsersService(
@@ -104,6 +119,21 @@ describe('UsersService account management rules', () => {
     );
   });
 
+  it('never lets the super admin lock itself out', async () => {
+    addUser('root', 'super-admin');
+
+    await expect(service.deactivateUser('root', superAdmin)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.updateUserRole('root', { role: 'user' }, superAdmin),
+    ).rejects.toThrow(ForbiddenException);
+    expect(stored.get('root')).toMatchObject({
+      role: 'super-admin',
+      active: true,
+    });
+  });
+
   it('lets an admin manage a regular user and ends their sessions on deactivation', async () => {
     addUser('u1', 'user');
 
@@ -111,15 +141,82 @@ describe('UsersService account management rules', () => {
 
     expect(stored.get('u1')!.active).toBe(false);
     expect(tokenService.revokeAll).toHaveBeenCalledWith('u1');
+    expect(removeAllFcmTokens).toHaveBeenCalledWith('u1');
     expect(socketGateway.disconnectUser).toHaveBeenCalledWith('u1');
   });
 
-  it('lets the super admin manage admins', async () => {
+  it('reconnects the sockets of a user whose role changes, so they leave the old role room', async () => {
     addUser('a2', 'admin');
 
-    await service.updateUserRole('a2', { role: 'user' }, superAdmin);
+    await service.updateUserRole('a2', { role: 'admin' }, superAdmin);
+    expect(socketGateway.disconnectUser).not.toHaveBeenCalled();
 
-    expect(stored.get('a2')!.role).toBe('user');
+    await service.updateUserRole(
+      'a2',
+      { role: 'user', companyId: 'company-b' },
+      superAdmin,
+    );
+    expect(socketGateway.disconnectUser).toHaveBeenCalledWith('a2');
+  });
+
+  it('lets the super admin move an admin into a company, which it then belongs to', async () => {
+    addUser('a2', 'admin');
+
+    await service.updateUserRole(
+      'a2',
+      { role: 'user', companyId: 'company-b' },
+      superAdmin,
+    );
+
+    expect(changeRoleAndCompany).toHaveBeenCalledWith(
+      'a2',
+      'user',
+      'company-b',
+    );
+    expect(stored.get('a2')).toMatchObject({
+      role: 'user',
+      companyId: 'company-b',
+    });
+  });
+
+  it('refuses to move an admin into a company role without a company', async () => {
+    addUser('a2', 'admin');
+
+    await expect(
+      service.updateUserRole('a2', { role: 'user' }, superAdmin),
+    ).rejects.toThrow(BadRequestException);
+    expect(stored.get('a2')).toMatchObject({ role: 'admin', companyId: null });
+  });
+
+  it('takes a promoted user out of their company', async () => {
+    addUser('u1', 'user');
+
+    await service.updateUserRole('u1', { role: 'admin' }, superAdmin);
+
+    expect(changeRoleAndCompany).toHaveBeenCalledWith('u1', 'admin', null);
+    expect(stored.get('u1')).toMatchObject({
+      role: 'admin',
+      companyId: null,
+      jobId: null,
+    });
+  });
+
+  it.each([
+    ['a user staying in a company role', 'user', 'user'],
+    ['an account promoted to a global role', 'user', 'admin'],
+    ['an admin keeping a global role', 'admin', 'admin'],
+  ] as const)('refuses a company id for %s', async (_, from, to) => {
+    addUser('t1', from);
+
+    await expect(
+      service.updateUserRole(
+        't1',
+        { role: to, companyId: 'company-b' },
+        superAdmin,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(changeRoleAndCompany).not.toHaveBeenCalled();
+    expect(stored.get('t1')!.role).toBe(from);
   });
 
   it('refuses a tenant requester without company context', async () => {

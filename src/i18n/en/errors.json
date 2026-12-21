@@ -38,6 +38,8 @@
     "companyContextRequired": "Company context is required",
     "companyContextMissing": "Company context is missing",
     "companyUnavailable": "Company is suspended or does not exist",
+    "companyIdRequiredForRole": "Company ID is required to move a global account to a company role",
+    "companyIdNotAllowed": "Company ID can only be given when moving a global account to a company role",
     "emailRequired": "Email is required",
     "emailExists": "Email already exists",
     "roleRequired": "Role is required",

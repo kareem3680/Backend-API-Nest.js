@@ -4,11 +4,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { Repository } from 'typeorm';
 import { User } from '../../modules/identity/entities/user.entity.js';
+import { RefreshToken } from '../../modules/identity/entities/refresh-token.entity.js';
 import { superAdminSeedConfig } from '../../config/seed.config.js';
 import { violatedUniqueProperty } from '../../common/utils/unique-violation.util.js';
 
 export interface SeedResult {
-  status: 'created' | 'exists';
+  status: 'created' | 'exists' | 'inactive' | 'reactivated';
   userId: string;
 }
 
@@ -20,13 +21,19 @@ export class SuperAdminSeeder {
     private readonly configService: ConfigService,
   ) {}
 
-  // Creates the super admin once; an existing one is left as it is, password included.
-  async run(): Promise<SeedResult> {
+  // Creates the super admin once; an existing one is left as it is, password included. Only an
+  // explicit reactivate brings back a deactivated one: deactivating it may have been deliberate.
+  async run({ reactivate = false } = {}): Promise<SeedResult> {
     const config = superAdminSeedConfig(this.configService);
 
     const existing = await this.findSuperAdmin();
-    if (existing) {
+    if (existing?.active) {
       return { status: 'exists', userId: existing.id };
+    }
+    if (existing) {
+      return reactivate
+        ? this.reactivate(existing.id)
+        : { status: 'inactive', userId: existing.id };
     }
     if (await this.users.existsBy({ email: config.email })) {
       throw new Error(
@@ -58,10 +65,19 @@ export class SuperAdminSeeder {
     return { status: 'created', userId: superAdmin.id };
   }
 
+  // Sign-ins from before the deactivation are revoked: only a new log-in works afterwards.
+  private async reactivate(userId: string): Promise<SeedResult> {
+    await this.users.manager.transaction(async (manager) => {
+      await manager.update(User, { id: userId }, { active: true });
+      await manager.update(RefreshToken, { userId }, { revoked: true });
+    });
+    return { status: 'reactivated', userId };
+  }
+
   private findSuperAdmin(): Promise<User | null> {
     return this.users.findOne({
       where: { role: 'super-admin' },
-      select: { id: true },
+      select: { id: true, active: true },
     });
   }
 }

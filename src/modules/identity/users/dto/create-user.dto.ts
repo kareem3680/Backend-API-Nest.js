@@ -4,11 +4,11 @@ import {
   IsOptional,
   MinLength,
   MaxLength,
-  Matches,
   IsIn,
+  IsUUID,
 } from 'class-validator';
-import { i18nValidationMessage } from '@nestjs/i18n';
 import { USER_ROLES, UserRole } from '../../../../common/constants/index.js';
+import { IsNewPassword } from '../../../../common/utils/password-policy.util.js';
 
 export class CreateUserDto {
   @IsString()
@@ -30,11 +30,7 @@ export class CreateUserDto {
   @IsString()
   phone?: string;
 
-  @IsString()
-  @MinLength(5)
-  @Matches(/(?=.*[a-zA-Z])(?=.*\d)/, {
-    message: i18nValidationMessage('validation.passwordStrength'),
-  })
+  @IsNewPassword()
   password!: string;
 
   @IsString()
@@ -45,5 +41,6 @@ export class CreateUserDto {
   position?: string;
 
   @IsOptional()
+  @IsUUID()
   companyId?: string;
 }

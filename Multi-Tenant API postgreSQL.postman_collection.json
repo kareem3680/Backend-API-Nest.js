@@ -1520,7 +1520,8 @@
                 "admin-dashboard",
                 "{{userId}}"
               ]
-            }
+            },
+            "description": "Body: `role`, plus `companyId` only when an admin becomes a `user`: the account joins that company (it must be active) and gets the next job id. A user promoted to `admin` leaves its company. Sending `companyId` for any other change, or leaving it out when it is needed, answers 400. A role change closes the user's WebSocket connections so they rejoin the right rooms."
           },
           "response": []
         },

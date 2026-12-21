@@ -354,8 +354,8 @@ describe('Security and isolation (e2e)', () => {
         .put(api('/forget-password/reset-password'))
         .send({
           email: userB1.email,
-          newPassword: 'Hijack1',
-          confirmNewPassword: 'Hijack1',
+          newPassword: 'Hijack123',
+          confirmNewPassword: 'Hijack123',
         })
         .expect(400);
 

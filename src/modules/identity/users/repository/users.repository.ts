@@ -1,7 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, In } from 'typeorm';
+import {
+  Repository,
+  DataSource,
+  EntityManager,
+  In,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { User } from '../../entities/user.entity.js';
 import { UserFcmToken } from '../../entities/user-fcm-token.entity.js';
 import { Company } from '../../entities/company.entity.js';
@@ -9,6 +15,7 @@ import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../dto/user-response.dto.js';
 import type { UserTokenInfo } from '../../../../shared/push/interfaces/push.interface.js';
+import type { UserRole } from '../../../../common/constants/index.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
@@ -27,29 +34,9 @@ export class UsersRepository extends BaseRepository<User> {
     inTransaction?: (manager: EntityManager, user: User) => unknown,
   ): Promise<User> {
     return this.dataSource.transaction(async (manager) => {
-      let jobId: number | null = null;
-
-      if (userData.companyId) {
-        // Serializes job id allocation per company and blocks adding users to a suspended one.
-        const company = await manager.findOne(Company, {
-          where: { id: userData.companyId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!company?.active) {
-          throw new BadRequestException(t('errors.user.companyUnavailable'));
-        }
-
-        const result = await manager
-          .createQueryBuilder()
-          .select('MAX(user.jobId)', 'max')
-          .from(User, 'user')
-          .where('user.companyId = :companyId', {
-            companyId: userData.companyId,
-          })
-          .getRawOne<{ max: number | null }>();
-
-        jobId = (result?.max ?? 0) + 1;
-      }
+      const jobId = userData.companyId
+        ? await this.allocateJobId(manager, userData.companyId)
+        : null;
 
       const user = manager.create(User, {
         ...userData,
@@ -60,6 +47,44 @@ export class UsersRepository extends BaseRepository<User> {
       await inTransaction?.(manager, saved);
       return saved;
     });
+  }
+
+  /** Changes the role and the company together: a global role has no company and no job id. */
+  async changeRoleAndCompany(
+    userId: string,
+    role: UserRole,
+    companyId: string | null,
+  ): Promise<User> {
+    return this.dataSource.transaction(async (manager) => {
+      const jobId = companyId
+        ? await this.allocateJobId(manager, companyId)
+        : null;
+      await manager.update(User, { id: userId }, { role, companyId, jobId });
+      return manager.findOneByOrFail(User, { id: userId });
+    });
+  }
+
+  // Serializes job id allocation per company and refuses a suspended or missing company.
+  private async allocateJobId(
+    manager: EntityManager,
+    companyId: string,
+  ): Promise<number> {
+    const company = await manager.findOne(Company, {
+      where: { id: companyId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!company?.active) {
+      throw new BadRequestException(t('errors.user.companyUnavailable'));
+    }
+
+    const result = await manager
+      .createQueryBuilder()
+      .select('MAX(user.jobId)', 'max')
+      .from(User, 'user')
+      .where('user.companyId = :companyId', { companyId })
+      .getRawOne<{ max: number | null }>();
+
+    return (result?.max ?? 0) + 1;
   }
 
   async findWithCompany(id: string): Promise<User | null> {
@@ -176,9 +201,9 @@ export class UsersRepository extends BaseRepository<User> {
     ids: string[],
     companyId: string | null,
   ): Promise<User[]> {
-    const queryBuilder = this.repository
-      .createQueryBuilder('user')
-      .where('user.id IN (:...ids)', { ids });
+    const queryBuilder = this.signInAllowed().andWhere('user.id IN (:...ids)', {
+      ids,
+    });
 
     if (companyId) {
       queryBuilder.andWhere('user.companyId = :companyId', { companyId });
@@ -188,12 +213,19 @@ export class UsersRepository extends BaseRepository<User> {
   }
 
   async findUsersByRoles(roles: string[], companyId: string): Promise<User[]> {
+    return this.signInAllowed()
+      .andWhere('user.role IN (:...roles)', { roles })
+      .andWhere('user.companyId = :companyId', { companyId })
+      .getMany();
+  }
+
+  // Recipients get nothing while they could not sign in: deactivated, or their company suspended.
+  private signInAllowed(): SelectQueryBuilder<User> {
     return this.repository
       .createQueryBuilder('user')
-      .where('user.role IN (:...roles)', { roles })
-      .andWhere('user.companyId = :companyId', { companyId })
-      .andWhere('user.active = :active', { active: true })
-      .getMany();
+      .leftJoin('user.company', 'company')
+      .where('user.active = true')
+      .andWhere('(user.companyId IS NULL OR company.active = true)');
   }
 
   async getMaxJobId(companyId: string): Promise<number> {

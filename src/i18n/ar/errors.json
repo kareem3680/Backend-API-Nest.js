@@ -38,6 +38,8 @@
     "companyContextRequired": "سياق الشركة مطلوب",
     "companyContextMissing": "سياق الشركة مفقود",
     "companyUnavailable": "الشركة موقوفة أو غير موجودة",
+    "companyIdRequiredForRole": "معرّف الشركة مطلوب لنقل حساب عام إلى دور داخل شركة",
+    "companyIdNotAllowed": "لا يُقبل معرّف الشركة إلا عند نقل حساب عام إلى دور داخل شركة",
     "emailRequired": "البريد الإلكتروني مطلوب",
     "emailExists": "البريد الإلكتروني مستخدم بالفعل",
     "roleRequired": "الدور مطلوب",

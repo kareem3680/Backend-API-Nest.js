@@ -199,10 +199,39 @@ export class UsersService {
 
     const user = await this.findManageableUser(id, requester);
 
-    user.role = updateUserDto.role;
-    const updatedUser = await this.usersRepository.getRepository().save(user);
+    const { role, companyId } = updateUserDto;
+    const leavesGlobalScope = isGlobalRole(user.role) && !isGlobalRole(role);
+    const entersGlobalScope = !isGlobalRole(user.role) && isGlobalRole(role);
+    if (companyId && !leavesGlobalScope) {
+      throw new BadRequestException(t('errors.user.companyIdNotAllowed'));
+    }
+    if (leavesGlobalScope && !companyId) {
+      throw new BadRequestException(t('errors.user.companyIdRequiredForRole'));
+    }
 
-    this.logger.info('User role updated', { id, role: updateUserDto.role });
+    const roleChanged = user.role !== role;
+    let updatedUser: User;
+    if (leavesGlobalScope || entersGlobalScope) {
+      // Global roles have no company: the company and its job id change with the role.
+      updatedUser = await this.usersRepository.changeRoleAndCompany(
+        user.id,
+        role,
+        leavesGlobalScope ? companyId! : null,
+      );
+    } else {
+      user.role = role;
+      updatedUser = await this.usersRepository.getRepository().save(user);
+    }
+    if (roleChanged) {
+      // Sockets joined their role room at connection; reconnecting joins the new one.
+      this.socketGateway.disconnectUser(user.id);
+    }
+
+    this.logger.info('User role updated', {
+      id,
+      role,
+      companyId: updatedUser.companyId,
+    });
     return plainToInstance(UserResponseDto, updatedUser, {
       excludeExtraneousValues: true,
     });
@@ -217,6 +246,7 @@ export class UsersService {
     user.active = false;
     await this.usersRepository.getRepository().save(user);
     await this.tokenService.revokeAll(user.id);
+    await this.usersRepository.removeAllFcmTokens(user.id);
     this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('User deactivated', { id });

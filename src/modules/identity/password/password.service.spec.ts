@@ -4,6 +4,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { Outbox } from '@nestjs/outbox';
 import { PasswordService } from './password.service.js';
 import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
 import { PasswordResetCode } from '../entities/password-reset-code.entity.js';
 import { PasswordResetRequest } from '../entities/password-reset-request.entity.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -55,11 +56,14 @@ describe('PasswordService reset flow', () => {
   >;
   let service: PasswordService;
 
-  const addUser = (email: string): User => {
+  const addUser = (email: string, state: Partial<User> = {}): User => {
     const user = Object.assign(new User(), {
       id: `id-${email}`,
       email,
       name: 'Test',
+      active: true,
+      companyId: null,
+      ...state,
     });
     users.set(email, user);
     return user;
@@ -416,5 +420,48 @@ describe('PasswordService reset flow', () => {
     expect(codes.has(user.id)).toBe(false);
     expect(user.changedPasswordAt).toBeInstanceOf(Date);
     expect(user.password).toMatch(/^\$scrypt\$/);
+  });
+
+  describe.each([
+    ['a deactivated account', { active: false }],
+    [
+      'an account of a suspended company',
+      {
+        companyId: 'c1',
+        company: Object.assign(new Company(), { id: 'c1', active: false }),
+      },
+    ],
+  ])('for %s', (_, state: Partial<User>) => {
+    it('answers like an unknown email and queues nothing', async () => {
+      const user = addUser('a@example.com', state);
+      pendingCode(user, '123456');
+
+      await expect(
+        service.sendResetCode('a@example.com'),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.resendResetCode('a@example.com'),
+      ).resolves.toBeUndefined();
+
+      expect(outbox.add).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(0);
+    });
+
+    it('refuses a code issued before, and a reset with a code verified before', async () => {
+      const user = addUser('a@example.com', state);
+      pendingCode(user, '123456');
+
+      await expect(
+        service.verifyResetCode('a@example.com', '123456'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(codes.get(user.id)!.verified).toBe(false);
+
+      pendingCode(user, '123456', { verified: true });
+      await expect(
+        service.resetPassword('a@example.com', 'newPassw0rd', 'newPassw0rd'),
+      ).rejects.toThrow(BadRequestException);
+      expect(user.password).toBeUndefined();
+      expect(codes.has(user.id)).toBe(true);
+    });
   });
 });
