@@ -31,6 +31,7 @@ import { IdentityModule } from './modules/identity/identity.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { HealthModule } from './shared/health/health.module.js';
 import { appConfig } from './config/configuration.js';
+import { validateEnv } from './config/env.validation.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { createObserveModule } from '@nestjs/observe';
@@ -48,6 +49,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       isGlobal: true,
       envFilePath: '.env',
       ignoreEnvFile: process.env.NODE_ENV === 'test',
+      // Validated values are served from a snapshot taken at import; e2e tests start apps with other values.
+      validate: process.env.NODE_ENV === 'test' ? undefined : validateEnv,
     }),
     AuthenticationModule.forRootAsync({
       imports: [ConfigModule],

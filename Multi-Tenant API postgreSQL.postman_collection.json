@@ -278,7 +278,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"super@test.com\",\n    \"password\": \"Super@123456\"\n}",
+              "raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

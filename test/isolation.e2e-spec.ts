@@ -238,6 +238,31 @@ describe('Security and isolation (e2e)', () => {
     });
   });
 
+  describe('request context isolation', () => {
+    it('answers each concurrent caller with its own account, across tenants', async () => {
+      const callers = [userA1, userA2, userB1, admin];
+      const responses = await Promise.all(
+        Array.from({ length: 40 }, (_, i) => {
+          const user = callers[i % callers.length];
+          return request(ctx.app.getHttpServer())
+            .get(api('/profile/me'))
+            .set(bearer(tokens[user.id].accessToken))
+            .expect(200)
+            .then((res) => ({
+              user,
+              profile: (res.body as { data: { id: string; email: string } })
+                .data,
+            }));
+        }),
+      );
+
+      for (const { user, profile } of responses) {
+        expect(profile.id).toBe(user.id);
+        expect(profile.email).toBe(user.email);
+      }
+    });
+  });
+
   describe('push token ownership', () => {
     it('moves a device token to the user who signs in on that device', async () => {
       const login = (user: User) =>
