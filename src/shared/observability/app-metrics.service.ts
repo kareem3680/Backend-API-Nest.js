@@ -3,7 +3,8 @@ import { TracerService } from '@nestjs/observe';
 
 export type DeliveryChannel = 'socket' | 'push';
 export type DeliveryOutcome = 'delivered' | 'failed';
-export type EmailKind = 'welcome' | 'reset-code';
+export type EmailKind =
+  'welcome' | 'reset-code' | 'email-change-code' | 'email-changed';
 export type EmailOutcome = 'sent' | 'rejected' | 'failed';
 export type OutboxFailureOutcome = 'retried' | 'dead_lettered';
 

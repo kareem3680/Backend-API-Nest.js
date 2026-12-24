@@ -117,6 +117,7 @@ describe('Account lifecycle (e2e)', () => {
         .put(api('/forget-password/reset-password'))
         .send({
           email: user.email,
+          verificationToken: 't'.repeat(43),
           newPassword: 'Passw0rd-new',
           confirmNewPassword: 'Passw0rd-new',
         })

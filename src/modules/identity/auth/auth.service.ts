@@ -15,6 +15,7 @@ import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
 import {
   SESSION_ERRORS,
+  SIGNED_IN_AT_CLAIM,
   getSessionError,
   isCompanySuspended,
 } from './session-validation.js';
@@ -149,7 +150,10 @@ export class AuthService {
   }
 
   issueTokens(user: User): Promise<IssuedTokens> {
-    return this.tokenService.issue(user.id, { method: 'password' });
+    return this.tokenService.issue(user.id, {
+      method: 'password',
+      claims: { [SIGNED_IN_AT_CLAIM]: Date.now() },
+    });
   }
 
   /** Ends every existing sign-in of the user, then signs them in again. */

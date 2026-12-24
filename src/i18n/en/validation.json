@@ -1,4 +1,6 @@
 {
   "passwordStrength": "Password must contain at least one letter and one number",
-  "resetCodeFormat": "resetCode must be a 6-digit code"
+  "resetCodeFormat": "resetCode must be a 6-digit code",
+  "codeFormat": "code must be a 6-digit code",
+  "verificationTokenFormat": "verificationToken must be a valid verification token"
 }

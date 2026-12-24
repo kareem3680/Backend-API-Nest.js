@@ -6,16 +6,13 @@ import {
   type OutboxHandlerContext,
 } from '@nestjs/outbox';
 import { Repository } from 'typeorm';
-import { randomInt } from 'crypto';
 import { User } from '../../entities/user.entity.js';
 import { getSessionError } from '../../auth/session-validation.js';
-import { PasswordResetCode } from '../../entities/password-reset-code.entity.js';
+import { VerificationService } from '../../verification/verification.service.js';
+import { VERIFICATION_CODE_TTL_MS } from '../../verification/verification.constants.js';
 import { ResetCodeMail } from '../mails/reset-code.mail.js';
 import { EmailSender } from '../../../../shared/email/email-sender.service.js';
-import { CacheService } from '../../../../shared/cache/cache.service.js';
 import { LoggerService } from '../../../../common/utils/logger.util.js';
-import { sha256Hex } from '../../../../common/utils/token-hash.util.js';
-import { RESET_CODE_TTL_MS, resetAttemptsKey } from '../password.constants.js';
 import {
   supportedLocaleOr,
   type SupportedLocale,
@@ -45,9 +42,7 @@ export class ResetCodeEmailConsumer {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-    @InjectRepository(PasswordResetCode)
-    private readonly resetCodes: Repository<PasswordResetCode>,
-    private readonly cacheService: CacheService,
+    private readonly verification: VerificationService,
     private readonly emailSender: EmailSender,
   ) {}
 
@@ -58,7 +53,7 @@ export class ResetCodeEmailConsumer {
     { userId, resent, locale }: ResetCodeRequestedPayload,
     { message, signal }: OutboxHandlerContext,
   ): Promise<void> {
-    if (Date.now() - message.createdAt > RESET_CODE_TTL_MS) {
+    if (Date.now() - message.createdAt > VERIFICATION_CODE_TTL_MS) {
       this.logger.warn('Stale reset code request dropped', { userId });
       return;
     }
@@ -86,24 +81,20 @@ export class ResetCodeEmailConsumer {
       return;
     }
 
-    const code = randomInt(100000, 1000000).toString();
-    await this.resetCodes.upsert(
-      {
+    const issued = await this.verification.issueCode(userId, 'password-reset');
+    if (!issued) {
+      this.logger.warn('Reset code request dropped: request invalidated', {
         userId,
-        codeHash: sha256Hex(code),
-        expiresAt: new Date(Date.now() + RESET_CODE_TTL_MS),
-        verified: false,
-      },
-      ['userId'],
-    );
-    await this.cacheService.deleteCounter(resetAttemptsKey(userId));
+      });
+      return;
+    }
 
     await this.emailSender.send('reset-code', ResetCodeMail, {
       to: user.email,
       data: {
         name: user.name,
-        code,
-        minutes: RESET_CODE_TTL_MS / 60_000,
+        code: issued.code,
+        minutes: VERIFICATION_CODE_TTL_MS / 60_000,
         resent,
       },
       locale: supportedLocaleOr(locale),

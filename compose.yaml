@@ -12,6 +12,7 @@ x-app: &app
     DATABASE_URL: postgres://app:app@postgres:5432/app
     REDIS_URL: redis://redis:6379
     JWT_SECRET: ${LOCAL_JWT_SECRET:?Set LOCAL_JWT_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
+    OTP_HMAC_SECRET: ${LOCAL_OTP_HMAC_SECRET:?Set LOCAL_OTP_HMAC_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
     ALLOWED_ORIGINS: ${LOCAL_ALLOWED_ORIGINS:-http://localhost:3000}
     MAIL_TRANSPORT: log
     FIREBASE_PROJECT_ID: ''

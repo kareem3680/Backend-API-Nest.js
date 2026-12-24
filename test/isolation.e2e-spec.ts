@@ -350,23 +350,29 @@ describe('Security and isolation (e2e)', () => {
         .post(api('/forget-password/verify-reset-code'))
         .send({ email: userB1.email, resetCode: code })
         .expect(401);
+      const verified = await request(ctx.app.getHttpServer())
+        .post(api('/forget-password/verify-reset-code'))
+        .send({ email: userA2.email, resetCode: code })
+        .expect(201);
+      const { verificationToken } = verified.body as {
+        verificationToken: string;
+      };
+
+      // The token is bound to the account it was issued for.
       await request(ctx.app.getHttpServer())
         .put(api('/forget-password/reset-password'))
         .send({
           email: userB1.email,
+          verificationToken,
           newPassword: 'Hijack123',
           confirmNewPassword: 'Hijack123',
         })
         .expect(400);
-
-      await request(ctx.app.getHttpServer())
-        .post(api('/forget-password/verify-reset-code'))
-        .send({ email: userA2.email, resetCode: code })
-        .expect(201);
       await request(ctx.app.getHttpServer())
         .put(api('/forget-password/reset-password'))
         .send({
           email: userA2.email,
+          verificationToken,
           newPassword: 'NewPassw0rd',
           confirmNewPassword: 'NewPassw0rd',
         })

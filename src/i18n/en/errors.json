@@ -29,7 +29,11 @@
   },
   "profile": {
     "notFound": "No user found with ID: {id}",
-    "emailInUse": "This email is already in use."
+    "emailInUse": "This email is already in use.",
+    "sameEmail": "The new email must be different from the current one.",
+    "invalidCode": "Invalid or expired verification code",
+    "notVerified": "Email change is not verified",
+    "tooManyRequests": "Too many code requests. Please try again later."
   },
   "user": {
     "passwordConfirmationMismatch": "Password confirmation does not match password",

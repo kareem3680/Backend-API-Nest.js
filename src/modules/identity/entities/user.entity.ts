@@ -14,6 +14,7 @@ import {
 import { Company } from './company.entity.js';
 import * as constants from '../../../common/constants/index.js';
 import { isPasswordHash } from '../../../common/utils/password-hash.util.js';
+import { normalizeEmail } from '../../../common/utils/email.util.js';
 
 @Entity('users')
 @Unique(['companyId', 'jobId'])
@@ -22,6 +23,10 @@ import { isPasswordHash } from '../../../common/utils/password-hash.util.js';
   unique: true,
   where: `"role" = 'super-admin'`,
 })
+// A unique index on lower(email), made by the NormalizeUserEmails migration. TypeORM cannot
+// express it, so it is only declared, to keep schema sync from dropping it; the plain unique
+// constraint stays for exact lookups.
+@Index('users_email_lower_idx', { synchronize: false })
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -79,6 +84,14 @@ export class User {
   @ManyToOne(() => Company, (company) => company.users)
   @JoinColumn({ name: 'company_id' })
   company!: Company | null;
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  normalizeEmail(): void {
+    if (this.email) {
+      this.email = normalizeEmail(this.email);
+    }
+  }
 
   @BeforeInsert()
   @BeforeUpdate()

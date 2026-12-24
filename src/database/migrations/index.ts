@@ -6,6 +6,8 @@ import { OutboxSchema1796404373885 } from './1796404373885-OutboxSchema.js';
 import { LocksAndNotificationRetention1796407902003 } from './1796407902003-LocksAndNotificationRetention.js';
 import { NormalizedTables1796493057685 } from './1796493057685-NormalizedTables.js';
 import { ForeignKeysAndUniqueIndexes1796493057686 } from './1796493057686-ForeignKeysAndUniqueIndexes.js';
+import { VerificationCodes1798123900708 } from './1798123900708-VerificationCodes.js';
+import { NormalizeUserEmails1798128114729 } from './1798128114729-NormalizeUserEmails.js';
 
 export const MIGRATIONS = [
   InitialSchema1796395123001,
@@ -16,4 +18,6 @@ export const MIGRATIONS = [
   LocksAndNotificationRetention1796407902003,
   NormalizedTables1796493057685,
   ForeignKeysAndUniqueIndexes1796493057686,
+  VerificationCodes1798123900708,
+  NormalizeUserEmails1798128114729,
 ];

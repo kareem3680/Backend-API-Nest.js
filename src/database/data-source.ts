@@ -2,8 +2,8 @@ import { DataSource } from 'typeorm';
 import { postgresConnectionOptions } from '../config/database.config.js';
 import { User } from '../modules/identity/entities/user.entity.js';
 import { UserFcmToken } from '../modules/identity/entities/user-fcm-token.entity.js';
-import { PasswordResetCode } from '../modules/identity/entities/password-reset-code.entity.js';
-import { PasswordResetRequest } from '../modules/identity/entities/password-reset-request.entity.js';
+import { VerificationCode } from '../modules/identity/entities/verification-code.entity.js';
+import { VerificationRequest } from '../modules/identity/entities/verification-request.entity.js';
 import { Company } from '../modules/identity/entities/company.entity.js';
 import { RefreshToken } from '../modules/identity/entities/refresh-token.entity.js';
 import { Notification } from '../modules/notifications/entities/notification.entity.js';
@@ -18,8 +18,8 @@ export default new DataSource({
   entities: [
     User,
     UserFcmToken,
-    PasswordResetCode,
-    PasswordResetRequest,
+    VerificationCode,
+    VerificationRequest,
     Company,
     Notification,
     NotificationRead,

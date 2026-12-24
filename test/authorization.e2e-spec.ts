@@ -62,6 +62,13 @@ const PROTECTED_ROUTES: RouteCase[] = [
   { method: 'patch', path: '/update-password', expected: SIGNED_IN },
   { method: 'get', path: '/profile/me', expected: SIGNED_IN },
   { method: 'patch', path: '/profile/me', expected: SIGNED_IN },
+  { method: 'post', path: '/profile/me/send-email-code', expected: SIGNED_IN },
+  {
+    method: 'post',
+    path: '/profile/me/verify-email-code',
+    expected: SIGNED_IN,
+  },
+  { method: 'put', path: '/profile/me/change-email', expected: SIGNED_IN },
 
   { method: 'post', path: '/companies', expected: SUPER_ADMIN },
   { method: 'get', path: '/companies', expected: SUPER_ADMIN },
@@ -235,7 +242,7 @@ describe('Authorization (e2e)', () => {
         : [],
     );
 
-    expect(served).toHaveLength(36);
+    expect(served).toHaveLength(39);
     expect(new Set(covered)).toEqual(new Set(served));
   });
 });

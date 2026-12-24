@@ -5,6 +5,7 @@ Object.assign(process.env, {
   DB_MIGRATIONS_RUN: 'true',
   REDIS_URL: process.env.E2E_REDIS_URL ?? 'redis://127.0.0.1:56379',
   JWT_SECRET: 'e2e-secret-that-is-longer-than-thirty-two-bytes',
+  OTP_HMAC_SECRET: 'e2e-otp-key-that-is-longer-than-thirty-two-bytes',
   JWT_ACCESS_EXPIRE: '15m',
   JWT_REFRESH_EXPIRE: '30d',
   ALLOWED_ORIGINS: 'http://localhost',

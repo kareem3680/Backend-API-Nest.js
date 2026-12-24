@@ -436,7 +436,178 @@
                 "profile",
                 "me"
               ]
+            },
+            "description": "Updates `name`, `phone` and `profileImage`. The email is changed only through the three email-change requests below; sending `email` here answers 400."
+          },
+          "response": []
+        },
+        {
+          "name": "Send Email Change Code",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"newEmail\": \"\",\n    \"currentPassword\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/profile/me/send-email-code",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "profile",
+                "me",
+                "send-email-code"
+              ]
+            },
+            "description": "Emails a 6-digit code to `newEmail`, valid 10 minutes. Needs the current password; a new email already in use, or the current one, answers 400; emails are compared and stored trimmed and lowercased, so a change only in casing counts as the current one. A new request replaces the pending one; one every 2 minutes and 5 an hour, then 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Email Change Code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "let response = pm.response.json();",
+                  "",
+                  "if (response?.verificationToken) {",
+                  "  pm.collectionVariables.set(\"emailChangeToken\", response.verificationToken);",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
             }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/profile/me/verify-email-code",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "profile",
+                "me",
+                "verify-email-code"
+              ]
+            },
+            "description": "Returns `verificationToken`, saved as `{{emailChangeToken}}`. It authorizes one email change of this account within 10 minutes and nothing else."
+          },
+          "response": []
+        },
+        {
+          "name": "Change Email",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"verificationToken\": \"{{emailChangeToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/profile/me/change-email",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "profile",
+                "me",
+                "change-email"
+              ]
+            },
+            "description": "Moves the account to the verified address and returns the profile. The token works once. Pending reset codes end, a notice goes to the old address, and existing sessions stay signed in."
           },
           "response": []
         },
@@ -636,7 +807,11 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  ""
+                  "let response = pm.response.json();",
+                  "",
+                  "if (response?.verificationToken) {",
+                  "  pm.collectionVariables.set(\"resetToken\", response.verificationToken);",
+                  "}"
                 ],
                 "type": "text/javascript",
                 "packages": {},
@@ -677,7 +852,8 @@
                 "forget-password",
                 "verify-reset-code"
               ]
-            }
+            },
+            "description": "Returns `verificationToken`, saved as `{{resetToken}}`. It authorizes one password reset of this account within 10 minutes and nothing else. A code can be verified once."
           },
           "response": []
         },
@@ -729,7 +905,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"\",\n    \"newPassword\": \"\",\n    \"confirmNewPassword\": \"\"\n}",
+              "raw": "{\n    \"email\": \"\",\n    \"verificationToken\": \"{{resetToken}}\",\n    \"newPassword\": \"\",\n    \"confirmNewPassword\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -748,7 +924,7 @@
                 "reset-password"
               ]
             },
-            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
+            "description": "Needs the `verificationToken` from Verify Reset Code for the same email; it works once. Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed), cancels any pending email change and returns a new token pair."
           },
           "response": []
         }
@@ -2179,6 +2355,14 @@
       "key": "language",
       "value": "en",
       "description": "Accept-Language sent by every request: en (default) or ar."
+    },
+    {
+      "key": "resetToken",
+      "value": ""
+    },
+    {
+      "key": "emailChangeToken",
+      "value": ""
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import {
+  IsByteLength,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -77,6 +78,12 @@ export class EnvironmentVariables {
   @IsNotEmpty()
   @MinLength(32)
   JWT_SECRET!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  // Bytes, as the HMAC key is measured in otp.config.ts.
+  @IsByteLength(32)
+  OTP_HMAC_SECRET!: string;
 
   @IsOptionalOrEmpty()
   @Matches(/^smtps?:\/\//)

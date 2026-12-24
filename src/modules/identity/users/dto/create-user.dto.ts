@@ -1,6 +1,5 @@
 import {
   IsString,
-  IsEmail,
   IsOptional,
   MinLength,
   MaxLength,
@@ -9,6 +8,7 @@ import {
 } from 'class-validator';
 import { USER_ROLES, UserRole } from '../../../../common/constants/index.js';
 import { IsNewPassword } from '../../../../common/utils/password-policy.util.js';
+import { IsAccountEmail } from '../../../../common/utils/email.util.js';
 
 export class CreateUserDto {
   @IsString()
@@ -20,7 +20,7 @@ export class CreateUserDto {
   @IsString()
   profileImage?: string;
 
-  @IsEmail()
+  @IsAccountEmail()
   email!: string;
 
   @IsIn(USER_ROLES.filter((r) => r !== 'super-admin'))

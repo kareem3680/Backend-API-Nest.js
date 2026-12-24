@@ -18,6 +18,15 @@ export function violatedUniqueProperty(
     return undefined;
   }
 
+  // An index on lower(column), which TypeORM cannot declare, is named <table>_<column>_lower_idx.
+  const lowered = metadata.columns.find(
+    (column) =>
+      constraint === `${metadata.tableName}_${column.databaseName}_lower_idx`,
+  );
+  if (lowered) {
+    return lowered.propertyName;
+  }
+
   const match = [
     ...metadata.uniques,
     ...metadata.indices.filter((index) => index.isUnique),

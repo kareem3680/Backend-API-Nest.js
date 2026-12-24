@@ -45,14 +45,15 @@ export class PasswordController {
   @Post('verify-reset-code')
   async verifyResetCode(
     @Body() verifyResetCodeDto: VerifyResetCodeDto,
-  ): Promise<{ status: string; message: string }> {
-    await this.passwordService.verifyResetCode(
+  ): Promise<{ status: string; message: string; verificationToken: string }> {
+    const verificationToken = await this.passwordService.verifyResetCode(
       verifyResetCodeDto.email,
       verifyResetCodeDto.resetCode,
     );
     return {
       status: 'success',
       message: t('messages.password.resetCodeVerified'),
+      verificationToken,
     };
   }
 
@@ -67,6 +68,7 @@ export class PasswordController {
     const { accessToken, refreshToken } =
       await this.passwordService.resetPassword(
         resetPasswordDto.email,
+        resetPasswordDto.verificationToken,
         resetPasswordDto.newPassword,
         resetPasswordDto.confirmNewPassword,
       );

@@ -3,10 +3,8 @@ import { Repository } from 'typeorm';
 import { ResetCodeEmailConsumer } from './reset-code-email.consumer.js';
 import { ResetCodeMail } from '../mails/reset-code.mail.js';
 import { User } from '../../entities/user.entity.js';
-import { PasswordResetCode } from '../../entities/password-reset-code.entity.js';
+import { VerificationService } from '../../verification/verification.service.js';
 import { EmailSender } from '../../../../shared/email/email-sender.service.js';
-import { CacheService } from '../../../../shared/cache/cache.service.js';
-import { sha256Hex } from '../../../../common/utils/token-hash.util.js';
 
 describe('ResetCodeEmailConsumer', () => {
   const signal = new AbortController().signal;
@@ -16,8 +14,7 @@ describe('ResetCodeEmailConsumer', () => {
       message: { id: 'msg-1', createdAt },
     }) as unknown as OutboxHandlerContext;
   let userRepository: { findOne: ReturnType<typeof vi.fn> };
-  let resetCodes: { upsert: ReturnType<typeof vi.fn> };
-  let cacheService: { deleteCounter: ReturnType<typeof vi.fn> };
+  let verification: { issueCode: ReturnType<typeof vi.fn> };
   let emailSender: { send: ReturnType<typeof vi.fn> };
   let consumer: ResetCodeEmailConsumer;
 
@@ -31,40 +28,30 @@ describe('ResetCodeEmailConsumer', () => {
         companyId: null,
       }),
     };
-    resetCodes = { upsert: vi.fn().mockResolvedValue(undefined) };
-    cacheService = { deleteCounter: vi.fn().mockResolvedValue(undefined) };
+    let issued = 0;
+    verification = {
+      issueCode: vi.fn(() =>
+        Promise.resolve({ code: String(100000 + ++issued), newEmail: null }),
+      ),
+    };
     emailSender = { send: vi.fn().mockResolvedValue(undefined) };
     consumer = new ResetCodeEmailConsumer(
       userRepository as unknown as Repository<User>,
-      resetCodes as unknown as Repository<PasswordResetCode>,
-      cacheService as unknown as CacheService,
+      verification as unknown as VerificationService,
       emailSender as unknown as EmailSender,
     );
   });
 
-  it('stores only the hash of the code it emails, and resets the attempt counter', async () => {
+  it('emails the code issued for a password reset', async () => {
     await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
 
-    const [kind, mail, options] = emailSender.send.mock.calls[0] as [
-      string,
-      unknown,
-      { to: string; data: { code: string; resent: boolean } },
-    ];
-    expect(kind).toBe('reset-code');
-    expect(mail).toBe(ResetCodeMail);
-    expect(options.to).toBe('a@example.com');
-    expect(options.data.code).toMatch(/^\d{6}$/);
-    expect(resetCodes.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 'u1',
-        codeHash: sha256Hex(options.data.code),
-        verified: false,
-      }),
-      ['userId'],
-    );
-    expect(cacheService.deleteCounter).toHaveBeenCalledWith(
-      'password-reset:attempts:u1',
-    );
+    expect(verification.issueCode).toHaveBeenCalledWith('u1', 'password-reset');
+    expect(emailSender.send).toHaveBeenCalledWith('reset-code', ResetCodeMail, {
+      to: 'a@example.com',
+      data: { name: 'Ann', code: '100001', minutes: 10, resent: false },
+      locale: 'en',
+      signal,
+    });
   });
 
   it('issues a new code on every delivery attempt', async () => {
@@ -74,10 +61,15 @@ describe('ResetCodeEmailConsumer', () => {
     const codes = emailSender.send.mock.calls.map(
       ([, , options]) => (options as { data: { code: string } }).data.code,
     );
-    const hashes = resetCodes.upsert.mock.calls.map(
-      ([values]) => (values as { codeHash: string }).codeHash,
-    );
-    expect(hashes).toEqual(codes.map((code) => sha256Hex(code)));
+    expect(codes).toEqual(['100001', '100002']);
+  });
+
+  it('sends nothing once the request was invalidated', async () => {
+    verification.issueCode.mockResolvedValue(null);
+
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
+
+    expect(emailSender.send).not.toHaveBeenCalled();
   });
 
   it('sends in the request language, and in English for older messages', async () => {
@@ -100,7 +92,7 @@ describe('ResetCodeEmailConsumer', () => {
       contextAt(Date.now() - 11 * 60_000),
     );
 
-    expect(resetCodes.upsert).not.toHaveBeenCalled();
+    expect(verification.issueCode).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 
@@ -120,7 +112,7 @@ describe('ResetCodeEmailConsumer', () => {
 
     await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
 
-    expect(resetCodes.upsert).not.toHaveBeenCalled();
+    expect(verification.issueCode).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 
@@ -132,7 +124,7 @@ describe('ResetCodeEmailConsumer', () => {
       contextAt(Date.now()),
     );
 
-    expect(resetCodes.upsert).not.toHaveBeenCalled();
+    expect(verification.issueCode).not.toHaveBeenCalled();
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 });

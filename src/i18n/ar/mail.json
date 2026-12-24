@@ -2,5 +2,11 @@
   "resetCode": {
     "subject": "إعادة تعيين كلمة المرور",
     "subjectResent": "إعادة تعيين كلمة المرور (رمز جديد)"
+  },
+  "emailChangeCode": {
+    "subject": "تأكيد بريدك الإلكتروني الجديد"
+  },
+  "emailChanged": {
+    "subject": "تم تغيير بريدك الإلكتروني"
   }
 }

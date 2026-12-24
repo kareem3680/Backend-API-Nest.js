@@ -2,5 +2,11 @@
   "resetCode": {
     "subject": "Reset your password",
     "subjectResent": "Reset your password (Resent Code)"
+  },
+  "emailChangeCode": {
+    "subject": "Confirm your new email address"
+  },
+  "emailChanged": {
+    "subject": "Your email address was changed"
   }
 }

@@ -15,15 +15,15 @@ Built with **NestJS** + **TypeScript** and backed by **PostgreSQL**, on **Node.j
 
 A single NestJS 12 application (ESM, TypeScript 6), stateless so that several instances can run behind a load balancer:
 
-| Folder                      | Contents                                                                                                                                                                                                |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/modules/identity`      | Sign-in and sessions (`auth`), reset codes (`password`), the signed-in user's account (`profile`), companies (`companies`, super-admin dashboard), users (`users`, admin dashboard), and their entities |
-| `src/modules/notifications` | Notifications, their targets and read state, the delivery consumers, the list cache and the retention job                                                                                               |
-| `src/shared`                | Infrastructure the modules share: Redis cache, mail, push (FCM), Socket.io gateway and adapter, transactional outbox, locks, health probes, metrics                                                     |
-| `src/common`                | Cross-cutting pieces: query DTOs, exception filter, guards, interceptors, logger and helpers                                                                                                            |
-| `src/config`                | Typed readers of the environment variables (`emailConfig(configService)` and the like); a wrong value stops the app at startup                                                                          |
-| `src/database`              | TypeORM data source, migrations and the super-admin seed                                                                                                                                                |
-| `src/i18n`                  | Message catalogs (English and Arabic)                                                                                                                                                                   |
+| Folder                      | Contents                                                                                                                                                                                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/modules/identity`      | Sign-in and sessions (`auth`), password reset (`password`), the signed-in user's account and email change (`profile`), one-time codes and tokens (`verification`), companies (`companies`, super-admin dashboard), users (`users`, admin dashboard), and their entities |
+| `src/modules/notifications` | Notifications, their targets and read state, the delivery consumers, the list cache and the retention job                                                                                                                                                               |
+| `src/shared`                | Infrastructure the modules share: Redis cache, mail, push (FCM), Socket.io gateway and adapter, transactional outbox, locks, health probes, metrics                                                                                                                     |
+| `src/common`                | Cross-cutting pieces: query DTOs, exception filter, guards, interceptors, logger and helpers                                                                                                                                                                            |
+| `src/config`                | Typed readers of the environment variables (`emailConfig(configService)` and the like); a wrong value stops the app at startup                                                                                                                                          |
+| `src/database`              | TypeORM data source, migrations and the super-admin seed                                                                                                                                                                                                                |
+| `src/i18n`                  | Message catalogs (English and Arabic)                                                                                                                                                                                                                                   |
 
 Each feature module follows controller → service → repository: controllers validate input with `class-validator` DTOs, permissions are declared on every route with `@nestjs/authorization` policies (`@Can()`), and every query is limited to the caller's company (see [Multi-Tenant Isolation](#multi-tenant-isolation)). Work that must follow a database change (notifications, emails) is written to the outbox in the same transaction and run by consumers after commit.
 
@@ -57,9 +57,9 @@ npm run start:dev           # http://localhost:8000/api/v1
 
 Dependencies run no install scripts they were not allowed to: `allowScripts` in `package.json` denies those of `protobufjs` (a version warning) and `@firebase/util` (browser-SDK defaults), which the server does not need. `npm install-scripts ls` lists any new package that asks to run one.
 
-`.env.example` lists every variable the app reads, with a comment for each group. At least set `DATABASE_URL` (or the `DB_*` variables), `REDIS_URL`, `JWT_SECRET` (32 bytes or more), `ALLOWED_ORIGINS`, and `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the seed. Without an SMTP server keep `MAIL_TRANSPORT=log`. Push notifications need `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account (the key may be on one line with `\n` escapes); without them push is off and sockets still deliver. Monitoring needs `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET`, written by `npx @nestjs/observe link`.
+`.env.example` lists every variable the app reads, with a comment for each group. At least set `DATABASE_URL` (or the `DB_*` variables), `REDIS_URL`, `JWT_SECRET` (32 bytes or more), `OTP_HMAC_SECRET` (32 bytes or more, different from `JWT_SECRET`), `ALLOWED_ORIGINS`, and `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the seed. Without an SMTP server keep `MAIL_TRANSPORT=log`. Push notifications need `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account (the key may be on one line with `\n` escapes); without them push is off and sockets still deliver. Monitoring needs `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET`, written by `npx @nestjs/observe link`.
 
-The app checks the environment when it starts (`src/config/env.validation.ts`) and refuses to start with an invalid value, naming the variable but never printing its value: `NODE_ENV` is `development`, `production` or `test`; ports, TTLs and limits are positive integers; `DB_SSL` and `DB_MIGRATIONS_RUN` are `true` or `false`; `DATABASE_URL`, `REDIS_URL` and `SMTP_URL` use their own schemes; `LOG_LEVEL` is a winston level; `JWT_SECRET` has at least 32 characters.
+The app checks the environment when it starts (`src/config/env.validation.ts`) and refuses to start with an invalid value, naming the variable but never printing its value: `NODE_ENV` is `development`, `production` or `test`; ports, TTLs and limits are positive integers; `DB_SSL` and `DB_MIGRATIONS_RUN` are `true` or `false`; `DATABASE_URL`, `REDIS_URL` and `SMTP_URL` use their own schemes; `LOG_LEVEL` is a winston level; `JWT_SECRET` has at least 32 characters and `OTP_HMAC_SECRET` at least 32 bytes.
 
 To try the whole stack without installing PostgreSQL or Redis, use `compose.yaml` (see [Running with Docker](#running-with-docker)).
 
@@ -111,7 +111,7 @@ Response messages (errors, validation errors and success messages) are in Englis
 
 - Catalogs live in `src/i18n/<locale>/*.json` (one file per namespace: `errors`, `messages`, `validation`, `mail`); keys are type-checked against the English files, and a test checks that every locale has every English key with the same placeholders.
 - English validation errors keep class-validator's own wording; only `validation.json` of other locales translates the built-in constraints.
-- The language is not stored per user. The reset-code email uses the language of the request that asked for it; the welcome email is always English.
+- The language is not stored per user. The reset-code, email-change code and email-changed emails use the language of the request that asked for them; the welcome email is always English.
 - Socket.io error messages stay in English.
 
 ---
@@ -124,8 +124,10 @@ Response messages (errors, validation errors and success messages) are in Englis
 | `/api/v1/auth/log-in`     | POST   | Login (email + password)                      |
 | `/api/v1/auth/log-out`    | POST   | Logout                                        |
 | `/api/v1/profile/me`      | GET    | Get current user data                         |
-| `/api/v1/profile/me`      | PATCH  | Update current user data                      |
+| `/api/v1/profile/me`      | PATCH  | Update name, phone and profile image          |
 | `/api/v1/update-password` | PATCH  | Change current user's password                |
+
+The email of the signed-in account changes through a verified code (see Email Change); `PATCH /profile/me` refuses an `email` field with `400`.
 
 There is no self-registration: an `admin` or the `super-admin` creates users through `POST /api/v1/admin-dashboard`, and the seed script creates the `super-admin` (see Seeding the Super Admin).
 
@@ -141,7 +143,8 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 ## Tokens and Sessions
 
 - Authentication uses `@nestjs/authentication`. Log-in returns a JWT `accessToken` (`JWT_ACCESS_EXPIRE`, default 15m) and an opaque `refreshToken` (`JWT_REFRESH_EXPIRE`, default 30d). Only access tokens are accepted as `Authorization: Bearer` tokens and for WebSocket connections; only refresh tokens are accepted by `/auth/refresh`.
-- Every request loads the user from the database: a deactivated user, a member of a suspended company, or a token issued before the last password change is refused at once.
+- Every request loads the user from the database: a deactivated user, a member of a suspended company, or a token issued before the last password change is refused at once. Tokens carry the sign-in time in milliseconds (`signed_in_at_ms`), so a sign-in made in the same second as a password change, just before it, is refused too; tokens issued before this claim existed fall back to the one-second `iat`.
+- Account emails are case-insensitive: they are trimmed and lowercased on log-in, registration, password reset and email change, stored that way, and unique on `lower(email)`. Company emails are not account emails and keep their casing.
 - `/auth/refresh` rotates the refresh token: it returns `{ accessToken, refreshToken, expiresIn }`, and the client must keep the new `refreshToken`. Each refresh token works once; presenting a used one again is treated as theft and ends that sign-in, so the client has to log in again.
 - Each log-in is its own session, so a user can be signed in on several devices. Log-out ends every session of the user on all devices; a password change, a password reset, and deactivating the user or their company do the same. All of them also close the user's WebSocket connections.
 - Refresh tokens are stored hashed in the `refresh_tokens` table. Tokens issued before the move to `@nestjs/authentication` are not accepted: users sign in again once after that deploy.
@@ -163,7 +166,7 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 
 - `send-reset-code` and `resend-reset-code` always answer with the same success response, whether or not the email is registered, and equally fast: the email is sent in the background. A code is sent only to accounts that can sign in (not to a deactivated account or a member of a suspended company), at most once every 2 minutes and 5 times per hour. `resend-reset-code` works only while a code is pending.
 - The code is generated when the email is sent, and only its hash is stored. If sending fails and is retried, the retry sends a new code that replaces the old one. A request not sent within 10 minutes is dropped; the user asks again.
-- The 6-digit code expires after 10 minutes and is invalidated after 5 wrong attempts. The reset must happen before the code expires. A code sent before the account was deactivated, or before its company was suspended, can no longer be verified or used.
+- The 6-digit code expires after 10 minutes, is invalidated after 5 wrong attempts, and can be verified once. `verify-reset-code` answers with a `verificationToken`: `reset-password` needs it, for the same email, within 10 minutes, and it works once (see One-Time Codes and Tokens). A code sent before the account was deactivated, or before its company was suspended, can no longer be verified or used.
 - New passwords (reset, change, and accounts created by an admin) have 8 to 128 characters with at least one letter and one number. Existing passwords keep working.
 - Wrong attempts are counted in Redis. While Redis is unavailable, `verify-reset-code` answers `500` and checks no code, so the attempt limit is never skipped.
 - These endpoints are limited to 5 requests per minute per IP.
@@ -177,13 +180,57 @@ There is no self-registration: an `admin` or the `super-admin` creates users thr
 }
 ```
 
+## Verify Reset Code Response Example
+
+```json
+{
+  "status": "success",
+  "message": "Reset code verified successfully",
+  "verificationToken": "Zk3...43 characters"
+}
+```
+
 ## Reset Password Request Example
 
 ```json
 {
   "email": "user@example.com",
+  "verificationToken": "Zk3...43 characters",
   "newPassword": "NewPassword1",
   "confirmNewPassword": "NewPassword1"
+}
+```
+
+---
+
+# Email Change
+
+| Endpoint                               | Method | Description                     |
+| -------------------------------------- | ------ | ------------------------------- |
+| `/api/v1/profile/me/send-email-code`   | POST   | Email a code to the new address |
+| `/api/v1/profile/me/verify-email-code` | POST   | Verify the code, get a token    |
+| `/api/v1/profile/me/change-email`      | PUT    | Change the email with the token |
+
+For the signed-in user only. `send-email-code` takes `{ "newEmail", "currentPassword" }`: a wrong password answers `401`, and the current email or one already in use answers `400`. The 6-digit code goes to the new address, so the user proves they own it; a new request replaces the pending one, at most once every 2 minutes and 5 times per hour (then `429`). `verify-email-code` takes `{ "code" }` and answers with a `verificationToken`; `change-email` takes `{ "verificationToken" }` and returns the updated profile. Codes and tokens follow the same rules as for password reset.
+
+After the change, pending reset codes and tokens end (they belonged to the old address), a notice goes to the old address, and existing sessions stay signed in. Each of these routes allows 5 requests a minute.
+
+## One-Time Codes and Tokens
+
+Password reset and email change share one mechanism (`src/modules/identity/verification`):
+
+- A request stores a pending row in `verification_codes`, one per user and purpose (`password-reset` or `email-change`), and queues the email through the outbox. The code is made when the email is sent; only an HMAC-SHA-256 of the user id, the purpose and the code, keyed with `OTP_HMAC_SECRET`, is stored, so a leaked table cannot be brute-forced offline and a code never matches another user or purpose. `OTP_HMAC_SECRET` is required, at least 32 bytes and different from `JWT_SECRET` (`openssl rand -base64 32`); the app refuses to start otherwise. Changing it invalidates the codes pending at that moment, not the tokens.
+- Verifying the code issues a token of 32 random bytes (43 base64url characters), valid 10 minutes, bound to the user and the purpose. Only a SHA-256 of the purpose and the token is stored, so a reset token never matches an email change, nor the reverse. One code yields one token, even under concurrent requests: verifying clears the code as it stores the token, and the token replaces any earlier one, so at most one token per user and purpose is valid.
+- The operation spends the token in its own transaction: deleting the row is the check, so a token works once, and of two concurrent uses only one gets through. A wrong, used or expired token answers `400`.
+- A new password-reset request replaces the pending code but keeps a token already verified, usable until it expires or is spent: the reset is requested without signing in, so someone who only knows the address cannot take that token away. A burned, expired or replaced code leaves the token as it is. A new email-change request replaces both code and token, since the new address changes with it. A password change, a password reset or an email change deletes every pending code and token of the user.
+- What remains: someone who knows an address can still use up its hourly reset quota (5 requests, 2 minutes apart) or burn its pending codes with wrong guesses, delaying a reset; they cannot take over the account, which needs the code from the mailbox. No CAPTCHA for now.
+- Tokens are never logged.
+
+## Change Email Request Example
+
+```json
+{
+  "verificationToken": "Zk3...43 characters"
 }
 ```
 
@@ -372,7 +419,7 @@ No credentials answers `401`; a signed-in user without the permission gets `403`
 - `admin` accounts manage regular users across all companies; only `super-admin` manages `admin` accounts.
 - WebSocket connections are accepted only from `ALLOWED_ORIGINS` (browser clients) and need an access token.
 - Notifications are delivered via both Socket.io (real-time) and FCM (push notifications).
-- The welcome email and reset-code emails are sent in the background, through the outbox.
+- The welcome, reset-code, email-change code and email-changed emails are sent in the background, through the outbox.
 
 ---
 
@@ -393,7 +440,7 @@ Any SMTP provider works (Amazon SES, Postmark, SendGrid, Resend, Brevo and other
 
 # Rate Limits
 
-Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute and each `/forget-password/*` route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
+Every HTTP route is limited per client address and per route with [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting): `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (default 100 per minute). Log-in allows 10 attempts a minute, and each `/forget-password/*` route and email-change route 5 a minute. Over the limit the API answers `429` with a `Retry-After` header (seconds). `/health` and `/ready` are never limited.
 
 - The client address comes from `X-Forwarded-For` as far as `TRUST_PROXY` allows (Express `trust proxy`). The default, `1`, trusts one reverse proxy or load balancer: the address it added. Set the number of proxies when there are more, or their addresses (`10.0.0.0/8, loopback`), and `false` when clients connect directly. A setting that trusts more hops than really exist lets a client send its own `X-Forwarded-For` and get a fresh limit with each address; `true` is refused at startup for that reason.
 - Counters live in Redis, shared by every instance, in a fixed window per client, route and limit; past the limit the client is blocked for the rest of the window. While Redis is unavailable each instance counts in its own memory, so limits still hold per instance; requests do not wait for Redis to reconnect.
@@ -404,13 +451,15 @@ Every HTTP route is limited per client address and per route with [`@nestjs/thro
 
 Work that must happen after a database change uses a transactional outbox ([`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox)): the message is written in the same transaction as the change, and a relay in each instance publishes it after commit, with retries and a dead-letter table. Its tables live in the `nest_outbox` schema, created by our TypeORM migrations (the store does not migrate itself).
 
-| Topic                           | Written by                                                   | Consumers                                  |
-| ------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
-| `notification.created`          | `POST /notifications/send`                                   | `notification-socket`, `notification-push` |
-| `user.created`                  | `POST /admin-dashboard`                                      | `welcome-email`                            |
-| `password.reset-code-requested` | `POST /forget-password/send-reset-code`, `resend-reset-code` | `reset-code-email`                         |
+| Topic                                 | Written by                                                   | Consumers                                  |
+| ------------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| `notification.created`                | `POST /notifications/send`                                   | `notification-socket`, `notification-push` |
+| `user.created`                        | `POST /admin-dashboard`                                      | `welcome-email`                            |
+| `password.reset-code-requested`       | `POST /forget-password/send-reset-code`, `resend-reset-code` | `reset-code-email`                         |
+| `profile.email-change-code-requested` | `POST /profile/me/send-email-code`                           | `email-change-code-email`                  |
+| `profile.email-changed`               | `PUT /profile/me/change-email`                               | `email-changed-email`                      |
 
-Messages carry ids only; consumers load the record and resolve recipients from the database. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the mail server refuses for good (an SMTP 5xx reply, a bad address or template) goes there at once. Each send is one attempt: the outbox is the only retry layer, and the outbox aborts a send that outlives its handler timeout.
+Messages carry ids only; consumers load the record and resolve recipients from the database. The one exception is `profile.email-changed`, which carries the old address: it is no longer in the database once the change commits. A message is retried up to 20 times with growing delays, then moved to `nest_outbox.dead_letters`; an email the mail server refuses for good (an SMTP 5xx reply, a bad address or template) goes there at once. Each send is one attempt: the outbox is the only retry layer, and the outbox aborts a send that outlives its handler timeout.
 
 Scheduled jobs (`@nestjs/schedule`) run on one instance at a time and never overlap, through [`@nestjs/locks`](https://docs.nestjs.com/reliability/locks) with locks in the `locks` table:
 
@@ -444,14 +493,14 @@ Requests, socket events, scheduled jobs, database queries, errors and logs are r
 
 Custom metrics, with fixed labels only:
 
-| Metric                                                   | Type                        | Labels                                                                     |
-| -------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `notification_deliveries_total`                          | counter                     | `channel` (`socket`, `push`), `outcome` (`delivered`, `failed`)            |
-| `push_tokens_removed_total`                              | counter                     |                                                                            |
-| `emails_total`                                           | counter                     | `mail` (`welcome`, `reset-code`), `outcome` (`sent`, `rejected`, `failed`) |
-| `notifications_deleted_total`                            | counter                     |                                                                            |
-| `outbox_failures_total`                                  | counter                     | `topic`, `outcome` (`retried`, `dead_lettered`)                            |
-| `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                            |
+| Metric                                                   | Type                        | Labels                                                                                                           |
+| -------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `notification_deliveries_total`                          | counter                     | `channel` (`socket`, `push`), `outcome` (`delivered`, `failed`)                                                  |
+| `push_tokens_removed_total`                              | counter                     |                                                                                                                  |
+| `emails_total`                                           | counter                     | `mail` (`welcome`, `reset-code`, `email-change-code`, `email-changed`), `outcome` (`sent`, `rejected`, `failed`) |
+| `notifications_deleted_total`                            | counter                     |                                                                                                                  |
+| `outbox_failures_total`                                  | counter                     | `topic`, `outcome` (`retried`, `dead_lettered`)                                                                  |
+| `outbox_pending`, `outbox_dead_letters`, `outbox_lag_ms` | gauge, sampled every minute |                                                                                                                  |
 
 A failing scheduled job throws out of its handler, so Observe records the failed run with its error. Outbox consumers (welcome and reset-code emails, notification delivery) run in the outbox relay, which Observe does not trace, so their errors cannot be captured as error events: a failure shows up as the relay's warning log line and in `outbox_failures_total`, and a message that runs out of retries also in `outbox_dead_letters`. Alert on `outbox_failures_total{outcome="dead_lettered"}`.
 
@@ -470,7 +519,7 @@ Two public probes ([`@nestjs/terminus`](https://docs.nestjs.com/reliability/term
 
 The body lists only each check's status (`{ "status": "ok", "checks": { "database": "up", "cache": "up" } }`); failure details go to the server log. On `SIGTERM` both answer `503` for 3 seconds before the app closes, so a load balancer stops sending traffic first. HTTP keep-alive lasts 65 seconds, longer than a load balancer's idle timeout.
 
-Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the reset-code attempt counter. It is optional for everything else: while it is down, cached requests read from the database without waiting for Redis, `/ready` reports `degraded`, and the client reconnects in the background. At startup the app waits up to `REDIS_CONNECT_TIMEOUT` (5000 ms by default) for the first connection; a remote Redis (a hosted one such as Redis Cloud) needs several hundred milliseconds for it. A Redis that stops answering costs each call at most 500 ms (the command timeout).
+Redis (`REDIS_URL`) is a shared cache for notification lists and unread counts, and holds the attempt counters of reset and email-change codes. It is optional for everything else: while it is down, cached requests read from the database without waiting for Redis, `/ready` reports `degraded`, and the client reconnects in the background. At startup the app waits up to `REDIS_CONNECT_TIMEOUT` (5000 ms by default) for the first connection; a remote Redis (a hosted one such as Redis Cloud) needs several hundred milliseconds for it. A Redis that stops answering costs each call at most 500 ms (the command timeout).
 
 With several instances, Redis also carries Socket.io traffic between them ([`@socket.io/redis-adapter`](https://docs.nestjs.com/websockets/adapter)): a notification or a forced disconnect (log-out, password change, deactivation) reaches the user's sockets on every instance. While Redis is down each instance still serves and disconnects its own sockets. Clients connect with `transports: ['websocket']`, or the load balancer needs sticky sessions.
 
@@ -486,10 +535,11 @@ docker run --rm --env-file <production env file> api-postgre-sql npm run migrati
 docker run --rm --env-file <production env file> api-postgre-sql npm run seed:prod            # once, after the first migration
 ```
 
-`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. Compose reads `.env` only to fill in its `${...}` variables; none of the app's settings there reach the containers, so the stack cannot reach Supabase, an SMTP server or Firebase: emails are only logged (recipient and subject), and push and Observe stay off. It needs one variable of its own, from the shell or `.env`:
+`compose.yaml` runs a local full stack for development and testing only: PostgreSQL 17, Redis 7, a one-shot migration and the app on `http://127.0.0.1:8000`. Compose reads `.env` only to fill in its `${...}` variables; none of the app's settings there reach the containers, so the stack cannot reach Supabase, an SMTP server or Firebase: emails are only logged (recipient and subject), and push and Observe stay off. It needs two variables of its own, from the shell or `.env`:
 
 ```bash
 export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
+export LOCAL_OTP_HMAC_SECRET=$(openssl rand -base64 32)
 docker compose up -d --build
 docker compose run --rm --no-deps -e SUPER_ADMIN_EMAIL=admin@local.test -e SUPER_ADMIN_PASSWORD=<password> app node dist/seed.js
 docker compose down        # add -v to delete the local data
@@ -515,6 +565,17 @@ After generating a migration, read its SQL and add the class to `src/database/mi
 A database created by the former `synchronize` mode is adopted as-is: the initial migration detects the existing tables and only records itself. Later migrations add the `notification_reads` table (backfilled from the old shared `status` column for direct recipients) and re-enable users that were deactivated only because their company was suspended (they stay blocked until the company is reactivated). The `refresh_tokens` table holds hashed refresh tokens for `@nestjs/authentication`. The `OutboxSchema` migration creates the `nest_outbox` schema with the SQL of `@nestjs/outbox` (schema version 1), and `LocksAndNotificationRetention` adds the `locks` table, its fencing-token sequence and an index on `notifications.created_at`.
 
 `NormalizedTables` moves list columns into tables of their own and copies the data over: device tokens to `user_fcm_tokens` (a token held by several accounts goes to the one updated last), notification targets to `notification_target_users` and `notification_target_roles` (ids of users that no longer exist are dropped), and the reset-code columns to `password_reset_codes` and `password_reset_requests`. It then drops those columns, the unused `notifications.status` and the unused `users.refresh_token*` columns. Its `down` copies the data back. `ForeignKeysAndUniqueIndexes` adds foreign keys on `notifications.company_id`, `notifications.from_user_id`, `companies.created_by` and `companies.updated_by` (references to rows that no longer exist are set to null first), drops unique indexes that duplicated unique constraints, and allows only one `super-admin` with a partial unique index. It stops, and the whole run rolls back, while more than one `super-admin` exists: change the role of the others first.
+
+`VerificationCodes` replaces `password_reset_codes` with `verification_codes` (one row per user and purpose, with the token) and renames `password_reset_requests` to `verification_requests` with a `purpose` column, keeping the request history so throttling continues. Pending reset codes are not carried over: a user in the middle of a reset when it is deployed asks for a new code. Its `down` restores the old tables, empty of codes.
+
+`NormalizeUserEmails` trims and lowercases `users.email` (and pending `verification_codes.new_email`) and adds the unique index `users_email_lower_idx` on `lower(email)`. It first looks for accounts whose emails differ only in case or spaces; if any exist it stops with their user ids (no addresses) and changes nothing, and they must be resolved by hand: it never merges, renames or deletes accounts. Check before deploying with this read-only query:
+
+```sql
+SELECT lower(btrim(email)) AS normalized, array_agg(id ORDER BY created_at) AS ids, count(*)
+FROM users WHERE email IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+```
+
+Its `down` drops the index only: the original casing is not kept, so emails stay lowercased.
 
 The app refuses to start while the `nest_outbox` schema is behind the installed `@nestjs/outbox`. After upgrading that package, add a migration with the new statements from `PostgresOutboxStore.migrationSql({ from: <current version> })` (`npx @nestjs/outbox sql` prints them).
 

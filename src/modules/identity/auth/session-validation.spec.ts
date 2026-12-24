@@ -52,10 +52,34 @@ describe('getSessionError', () => {
     );
   });
 
-  it('accepts a token issued in the same second as the password change', () => {
+  it('accepts a token without a sign-in time issued in the same second as the password change', () => {
     const user = buildUser({ changedPasswordAt: new Date() });
 
     expect(getSessionError(user, now())).toBeNull();
+  });
+
+  it('rejects a sign-in made a millisecond before the password change, in the same second', () => {
+    const changedAt = new Date();
+    const user = buildUser({ changedPasswordAt: changedAt });
+
+    expect(getSessionError(user, now(), changedAt.getTime() - 1)).toBe(
+      SESSION_ERRORS.PASSWORD_CHANGED,
+    );
+  });
+
+  it('accepts a sign-in made at or after the password change', () => {
+    const changedAt = new Date();
+    const user = buildUser({ changedPasswordAt: changedAt });
+
+    expect(getSessionError(user, now(), changedAt.getTime())).toBeNull();
+    expect(getSessionError(user, now(), changedAt.getTime() + 1)).toBeNull();
+  });
+
+  it('prefers the sign-in time over the issue time', () => {
+    const changedAt = new Date();
+    const user = buildUser({ changedPasswordAt: changedAt });
+
+    expect(getSessionError(user, now() - 60, changedAt.getTime())).toBeNull();
   });
 
   it('skips the password check when no issue time is given', () => {

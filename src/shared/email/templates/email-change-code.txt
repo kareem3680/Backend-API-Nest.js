@@ -1,0 +1,10 @@
+Hello {{ name }},
+
+Your verification code is {{ code }}. It expires in {{ minutes }} minutes.
+
+Enter this code in the app to move your account to this email address.
+
+Keep this code private. Never share it with anyone; we will never ask you for it. If you didn't ask to use this email address, you can ignore this email.
+
+{{ brand }}
+This is an automated message; please don't reply to it.

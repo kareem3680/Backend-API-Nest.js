@@ -1,6 +1,8 @@
 {
   "passwordStrength": "يجب أن تحتوي كلمة المرور على حرف واحد ورقم واحد على الأقل",
   "resetCodeFormat": "يجب أن يكون resetCode رمزًا من 6 أرقام",
+  "codeFormat": "يجب أن يكون code رمزًا من 6 أرقام",
+  "verificationTokenFormat": "يجب أن يكون verificationToken رمز تحقق صالحًا",
   "whitelistValidation": "الحقل {property} غير مسموح به",
   "isString": "يجب أن يكون {property} نصًا",
   "isEmail": "يجب أن يكون {property} بريدًا إلكترونيًا صالحًا",

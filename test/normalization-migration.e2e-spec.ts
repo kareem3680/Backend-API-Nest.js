@@ -3,9 +3,11 @@ import { DataSource } from 'typeorm';
 import { postgresConnectionOptions } from '../src/config/database.config.js';
 import { MIGRATIONS } from '../src/database/migrations/index.js';
 
-const BEFORE_P6 = MIGRATIONS.findIndex(
-  (migration) => migration.name === 'NormalizedTables1796493057685',
-);
+const indexOf = (name: string) =>
+  MIGRATIONS.findIndex((migration) => migration.name === name);
+const BEFORE_P6 = indexOf('NormalizedTables1796493057685');
+const THROUGH_P6 = indexOf('ForeignKeysAndUniqueIndexes1796493057686') + 1;
+const THROUGH_VERIFICATION = indexOf('VerificationCodes1798123900708') + 1;
 
 // Data written in the old shape must come through the move to the new tables, both ways.
 // It runs on a database of its own: the shared one is already migrated.
@@ -133,7 +135,7 @@ describe('Normalization migrations (e2e)', () => {
 
   it('stops, and changes nothing, while more than one super admin exists', async () => {
     await db.destroy();
-    db = await connect(MIGRATIONS);
+    db = await connect(MIGRATIONS.slice(0, THROUGH_P6));
 
     await expect(db.runMigrations()).rejects.toThrow(/2 super admins found/);
     expect(await columnExists('users', 'fcm_tokens')).toBe(true);
@@ -280,5 +282,45 @@ describe('Normalization migrations (e2e)', () => {
     expect(
       await rows(`SELECT token FROM user_fcm_tokens ORDER BY token`),
     ).toEqual([{ token: 'shared' }, { token: 't2' }]);
+  });
+
+  it('moves reset requests into the verification tables, and back', async () => {
+    await db.query(
+      `INSERT INTO password_reset_codes (user_id, code_hash, expires_at) VALUES ($1, 'h', now())`,
+      [ids.newer],
+    );
+    await db.query(
+      `INSERT INTO password_reset_requests (user_id, requested_at) VALUES ($1, now())`,
+      [ids.newer],
+    );
+    const requestsBefore = await rows(
+      `SELECT user_id, requested_at FROM password_reset_requests ORDER BY requested_at`,
+    );
+    await db.destroy();
+    db = await connect(MIGRATIONS.slice(0, THROUGH_VERIFICATION));
+
+    await db.runMigrations();
+
+    expect(
+      await rows(
+        `SELECT user_id, requested_at FROM verification_requests WHERE purpose = 'password-reset' ORDER BY requested_at`,
+      ),
+    ).toEqual(requestsBefore);
+    expect(await rows(`SELECT 1 FROM verification_codes`)).toEqual([]);
+    expect(await columnExists('password_reset_codes', 'user_id')).toBe(false);
+
+    await db.query(
+      `INSERT INTO verification_requests (user_id, purpose, requested_at) VALUES ($1, 'email-change', now())`,
+      [ids.newer],
+    );
+    await db.undoLastMigration();
+
+    expect(
+      await rows(
+        `SELECT user_id, requested_at FROM password_reset_requests ORDER BY requested_at`,
+      ),
+    ).toEqual(requestsBefore);
+    expect(await columnExists('password_reset_codes', 'verified')).toBe(true);
+    expect(await columnExists('verification_codes', 'user_id')).toBe(false);
   });
 });

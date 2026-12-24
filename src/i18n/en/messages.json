@@ -17,5 +17,10 @@
   "user": {
     "deactivated": "User deactivated successfully",
     "activated": "User activated successfully"
+  },
+  "profile": {
+    "emailCodeSent": "Verification code sent to your new email",
+    "emailCodeVerified": "Verification code verified successfully",
+    "emailChanged": "Email changed successfully"
   }
 }

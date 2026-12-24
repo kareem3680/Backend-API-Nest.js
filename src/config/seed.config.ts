@@ -1,16 +1,11 @@
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
-import {
-  IsEmail,
-  IsString,
-  MaxLength,
-  MinLength,
-  validateSync,
-} from 'class-validator';
+import { IsString, MaxLength, MinLength, validateSync } from 'class-validator';
 import {
   IsNewPassword,
   PASSWORD_MIN_LENGTH,
 } from '../common/utils/password-policy.util.js';
+import { IsAccountEmail } from '../common/utils/email.util.js';
 
 // The same rules as an account created through the API.
 export class SuperAdminSeedConfig {
@@ -19,7 +14,7 @@ export class SuperAdminSeedConfig {
   @MaxLength(30)
   name!: string;
 
-  @IsEmail()
+  @IsAccountEmail()
   email!: string;
 
   @IsNewPassword()

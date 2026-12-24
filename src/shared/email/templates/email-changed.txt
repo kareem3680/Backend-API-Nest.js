@@ -1,0 +1,8 @@
+Hello {{ name }},
+
+The email address of your account was changed. This address will no longer receive messages about your account, and you now sign in with the new address.
+
+Didn't make this change? Contact your administrator right away.
+
+{{ brand }}
+This is an automated message; please don't reply to it.

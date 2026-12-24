@@ -1,8 +1,9 @@
-import { IsEmail, Matches } from 'class-validator';
+import { Matches } from 'class-validator';
 import { i18nValidationMessage } from '@nestjs/i18n';
+import { IsAccountEmail } from '../../../../common/utils/email.util.js';
 
 export class VerifyResetCodeDto {
-  @IsEmail()
+  @IsAccountEmail()
   email!: string;
 
   @Matches(/^\d{6}$/, {

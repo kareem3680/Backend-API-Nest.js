@@ -1,6 +1,6 @@
-import { IsEmail } from 'class-validator';
+import { IsAccountEmail } from '../../../../common/utils/email.util.js';
 
 export class SendResetCodeDto {
-  @IsEmail()
+  @IsAccountEmail()
   email!: string;
 }
