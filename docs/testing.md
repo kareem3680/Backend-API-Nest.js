@@ -1,0 +1,75 @@
+# Testing
+
+This file covers the test strategy, how to run the tests, and the Postman collection.
+
+| Kind       | Files                       | Needs                | Command            |
+| ---------- | --------------------------- | -------------------- | ------------------ |
+| Unit       | `*.spec.ts` beside the code | Nothing              | `npm test`         |
+| End-to-end | `test/*.e2e-spec.ts`        | PostgreSQL and Redis | `npm run test:e2e` |
+
+Both run on Vitest. `npm run test:watch` reruns unit tests on change, and `npm run test:cov` adds a coverage report.
+
+## End-to-end tests
+
+They need a disposable PostgreSQL and Redis:
+
+```bash
+docker run -d --rm --name api-e2e-pg -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=e2e -p 127.0.0.1:55432:5432 postgres:17-alpine
+docker run -d --rm --name api-e2e-redis -p 127.0.0.1:56379:6379 redis:7-alpine
+npm run test:e2e
+docker stop api-e2e-pg api-e2e-redis
+```
+
+Never point them at a shared or production database: they apply the migrations at startup and write test data.
+
+- They never read `.env`. `test/setup-e2e.ts` sets the environment. Override the services with `E2E_DATABASE_URL` and `E2E_REDIS_URL`.
+- Emails are captured in memory by `InMemoryMailTransport` (`ctx.mailbox`). Push and telemetry are off.
+- The outbox relay runs as in production, so tests wait for background delivery.
+- `test/e2e-app.ts` starts the app and creates companies, users and notifications for the tests.
+
+## What the main suites guard
+
+| Suite                                                      | Guards                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `test/authorization.e2e-spec.ts`                           | Every route, called as a guest, a user, an admin and the super admin          |
+| `test/isolation.e2e-spec.ts`                               | Token use, query injection, account rules and isolation between companies     |
+| `test/account-lifecycle.e2e-spec.ts`                       | Deactivated accounts, role changes and account creation rules                 |
+| `test/verification-tokens.e2e-spec.ts`                     | Password reset and email change                                               |
+| `test/data-integrity.e2e-spec.ts`                          | Read state per recipient, company suspension and user creation                |
+| `test/outbox.e2e-spec.ts`, `test/dead-letters.e2e-spec.ts` | Background delivery and dead letters                                          |
+| `test/multi-instance.e2e-spec.ts`                          | Sockets and rate limits across instances                                      |
+| `test/log-secrets.e2e-spec.ts`                             | No secrets in the logs                                                        |
+| `test/*-migration.e2e-spec.ts`                             | Data migrations                                                               |
+| `test/lock-store.e2e-spec.ts`                              | The lock store contract of `@nestjs/locks` (about 30 seconds of real waiting) |
+
+When you add a route, declare its permission and add it to the matrix in `test/authorization.e2e-spec.ts`. The suite fails when a route or socket handler declares none, or when a route is missing from the matrix.
+
+## Code checks
+
+```bash
+npm run lint     # oxlint with type information
+npm run format   # prettier on src and test
+```
+
+## Postman
+
+`Multi-Tenant API postgreSQL.postman_collection.json` covers every route.
+
+1. Create an environment with `MainHost` (for example `http://localhost:8000`), `EMAIL` and `PASSWORD`. Keep the credentials in the environment, never in the collection.
+2. Run **Log-In**. It stores `JWT` and `REFRESH_TOKEN` in the environment.
+3. Run the requests that create records first. They store the ids that later requests use:
+
+| Request                                  | Sets                 |
+| ---------------------------------------- | -------------------- |
+| Create Company                           | `{{companyId}}`      |
+| Create User, Create User In Company      | `{{userId}}`         |
+| Create Notification, Send Notification   | `{{notificationId}}` |
+| Get Dead Letters (the first in the list) | `{{deadLetterId}}`   |
+
+Every request sends `Accept-Language: {{language}}`. The collection variable `language` is `en`. Set it to `ar` for Arabic, or define `language` in your environment, which takes precedence.
+
+## Related files
+
+- [api.md](api.md): request and response details
+- [security.md](security.md): the rules these tests check
+- [deployment.md](deployment.md#local-stack-with-compose): running the whole stack locally

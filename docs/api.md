@@ -1,0 +1,445 @@
+# API guide
+
+This file covers the response format, errors, list queries and languages, with request and response examples for each resource and the Socket.io events.
+
+The [endpoint reference](../README.md#endpoint-reference) lists every route and who can call it. Paths below leave out the `/api/v1` prefix.
+
+## Response format
+
+A successful response has `status: "success"` and the result in `data`:
+
+```json
+{ "status": "success", "data": { "count": 1 } }
+```
+
+Actions that return no record answer with a `message`. The password and verification routes put their tokens next to it:
+
+```json
+{ "status": "success", "message": "Company deactivated successfully" }
+```
+
+`POST` routes answer `201`, except the dead-letter requeue, which answers `200`. All other successful requests answer `200`.
+
+Send the access token as `Authorization: Bearer <accessToken>`.
+
+## Errors
+
+```json
+{
+  "status": "fail",
+  "message": "Company ID is required for global roles",
+  "path": "/api/v1/admin-dashboard",
+  "timestamp": "2026-12-24T17:15:09.325Z"
+}
+```
+
+`status` is `fail` for `4xx` and `error` for `5xx`. Several validation errors are joined in one `message`, separated by commas.
+
+| Code  | Meaning                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------- |
+| `400` | Invalid input, unknown field, value already in use, or an action that does not fit the record's state      |
+| `401` | Missing, invalid or expired token; wrong credentials; wrong code; deactivated account or suspended company |
+| `403` | Signed in, but without the permission                                                                      |
+| `404` | Record or route not found                                                                                  |
+| `429` | Too many requests. The [rate limiter](security.md#rate-limits) adds a `Retry-After` header                 |
+| `500` | Unexpected error. The message is generic outside development                                               |
+
+## Languages
+
+Messages are in English (`en`, the default) or Arabic (`ar`), chosen by the `Accept-Language` header. Regional tags match their language (`ar-EG` gets `ar`), q-values are honoured, and any other language gets English. Responses carry `Content-Language` and `Vary: Accept-Language`.
+
+Socket.io messages are in English.
+
+## List queries
+
+Lists return a page of records:
+
+```json
+{
+  "status": "success",
+  "data": {
+    "results": 2,
+    "data": [
+      {
+        "id": "1a954a5d-d846-4e13-bd7c-a33643a32c87",
+        "name": "Platform Admin"
+      },
+      { "id": "58bd857c-4926-449c-85f3-4cbd78d87fd5", "name": "Company User" }
+    ],
+    "pagination": {
+      "currentPage": 1,
+      "limit": 2,
+      "totalDocs": 3,
+      "totalPages": 2,
+      "next": 2
+    }
+  }
+}
+```
+
+`next` and `prev` appear only when that page exists.
+
+| Feature    | Example                                            | Notes                                                                 |
+| ---------- | -------------------------------------------------- | --------------------------------------------------------------------- |
+| Pages      | `?page=1&limit=10`                                 | Default 10 records, at most 100                                       |
+| Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default                         |
+| Fields     | `?fields=name,phone`                               | `id` is always included                                               |
+| Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message |
+| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date                                                  |
+| Filter     | `?active=true`                                     | Exact match on a field                                                |
+| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`                                  |
+
+- Field names can be camelCase or snake_case. Unknown and secret fields answer `400`.
+- `GET /companies`, `GET /companies/{id}/users` and `GET /admin-dashboard` support everything above. A `limit` above 100 returns 100 records.
+- `GET /notifications` supports pages, sorting, fields, search and date range, plus `status`, `module` and `importance`. Other keys, and a `limit` above 100, answer `400`.
+
+## Log-in and tokens
+
+`POST /auth/log-in`. `fcmToken` is optional and registers the device for push.
+
+```json
+{
+  "email": "admin@example.com",
+  "password": "Password000",
+  "fcmToken": "device-token"
+}
+```
+
+```json
+{
+  "status": "success",
+  "data": {
+    "user": {
+      "id": "58bd857c-4926-449c-85f3-4cbd78d87fd5",
+      "name": "Company User",
+      "email": "user@acme.example",
+      "profileImage": null,
+      "active": true,
+      "phone": "+11234567891",
+      "role": "user",
+      "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9",
+      "hireDate": "2026-12-24T15:15:10.098Z",
+      "position": "Accountant",
+      "jobId": 1,
+      "createdAt": "2026-12-24T15:15:10.098Z",
+      "updatedAt": "2026-12-24T15:15:10.098Z"
+    },
+    "accessToken": "<jwt>",
+    "refreshToken": "<opaque token>"
+  }
+}
+```
+
+`POST /auth/refresh` takes `{ "refreshToken" }`. Keep the new `refreshToken`: each one works once. `expiresIn` is the access token's lifetime in seconds.
+
+```json
+{
+  "status": "success",
+  "data": {
+    "accessToken": "<jwt>",
+    "refreshToken": "<opaque token>",
+    "expiresIn": 900
+  }
+}
+```
+
+`POST /auth/log-out` takes no body and signs the user out on all devices. The client discards its access token. [Sessions and tokens](security.md#sessions-and-tokens) has the full rules.
+
+## Password reset
+
+1. `POST /forget-password/send-reset-code` with `{ "email" }`. The answer is the same for registered and unknown addresses. `resend-reset-code` takes the same body and sends a new code only while a request is pending.
+2. `POST /forget-password/verify-reset-code`:
+
+   ```json
+   { "email": "user@example.com", "resetCode": "123456" }
+   ```
+
+   ```json
+   {
+     "status": "success",
+     "message": "Reset code verified successfully",
+     "verificationToken": "<43 characters>"
+   }
+   ```
+
+   A wrong, used or expired code answers `401`.
+
+3. `PUT /forget-password/reset-password`, within 10 minutes:
+
+   ```json
+   {
+     "email": "user@example.com",
+     "verificationToken": "<43 characters>",
+     "newPassword": "NewPassword1",
+     "confirmNewPassword": "NewPassword1"
+   }
+   ```
+
+   ```json
+   {
+     "status": "success",
+     "message": "Password has been reset successfully",
+     "accessToken": "<jwt>",
+     "refreshToken": "<opaque token>"
+   }
+   ```
+
+   A wrong, used or expired token answers `400`.
+
+Limits and expiry rules are in [One-time codes and tokens](security.md#one-time-codes-and-tokens).
+
+## Profile
+
+`GET /profile/me` returns the signed-in user. `PATCH /profile/me` accepts `name` (3 to 30 characters), `phone` and `profileImage`, all optional, and returns the updated profile. It refuses `email` with `400`.
+
+### Change password
+
+`PATCH /update-password`:
+
+```json
+{
+  "currentPassword": "Password1",
+  "newPassword": "Password2",
+  "newPasswordConfirm": "Password2"
+}
+```
+
+```json
+{
+  "status": "success",
+  "message": "Password updated successfully",
+  "data": {
+    "id": "58bd857c-4926-449c-85f3-4cbd78d87fd5",
+    "name": "Company User",
+    "email": "user@acme.example",
+    "role": "user"
+  },
+  "accessToken": "<jwt>",
+  "refreshToken": "<opaque token>"
+}
+```
+
+A wrong current password answers `401`. Every earlier session ends, so use the returned tokens.
+
+### Change email
+
+1. `POST /profile/me/send-email-code` with `{ "newEmail", "currentPassword" }`. The code goes to the new address. A wrong password answers `401`, the current email or one already in use answers `400`, and too many requests answer `429`.
+2. `POST /profile/me/verify-email-code` with `{ "code": "123456" }`. It returns a `verificationToken`. A wrong code answers `401`.
+3. `PUT /profile/me/change-email` with `{ "verificationToken" }`. It returns the updated profile. Existing sessions stay signed in.
+
+## Companies
+
+`POST /companies`:
+
+```json
+{
+  "name": "Acme Trading",
+  "nameAr": "أكمي للتجارة",
+  "nameEn": "Acme Trading",
+  "email": "info@acme.example",
+  "phone": "+11234567890",
+  "whatsapp": "+11234567890",
+  "commercialRegisterNumber": "1010234567",
+  "country": "Egypt",
+  "politicalManager": "Sam Lee",
+  "activityType": "Marketing",
+  "legalData": "License number 98765",
+  "taxNumber": "123456789",
+  "legalEntityName": "Acme LLC",
+  "city": "Cairo",
+  "legalState": "active"
+}
+```
+
+- `activityType`, `legalData` and `legalState` are optional.
+- `legalState` is one of `active` (the default), `suspended`, `Expired`, `under-establishment` or `under-liquidation`, written exactly like this.
+- `name`, `email`, `commercialRegisterNumber` and `taxNumber` are unique. A value already in use answers `400`.
+
+The response adds these fields to the ones sent:
+
+```json
+{
+  "id": "345d4436-adc7-40b1-8f6a-f29ae60005a9",
+  "companyImage": null,
+  "active": true,
+  "createdBy": "7bd9e957-0cb3-495f-93c3-b300ecf2a967",
+  "updatedBy": null,
+  "createdAt": "2026-12-24T15:15:09.266Z",
+  "updatedAt": "2026-12-24T15:15:09.266Z"
+}
+```
+
+`PATCH /companies/{companyId}` accepts any of these fields, plus `companyImage`.
+
+`PATCH /companies/deactivate/{companyId}` sets `active` to `false` and `legalState` to `suspended`. `activate` sets them to `true` and `active`. Repeating either answers `400`. The effect on users is in [Suspended companies](security.md#suspended-companies-and-deactivated-users).
+
+`DELETE /companies/{companyId}` permanently deletes the company with its users and notifications.
+
+## Users
+
+`POST /admin-dashboard` creates a user:
+
+```json
+{
+  "name": "Company User",
+  "email": "user@acme.example",
+  "phone": "+11234567891",
+  "password": "Password1",
+  "passwordConfirmation": "Password1",
+  "position": "Accountant",
+  "role": "user",
+  "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9"
+}
+```
+
+- `role` is `user` or `admin`. Only the `super-admin` can create an `admin`.
+- `companyId` is required for a `user` and ignored for an `admin`, which is a global role.
+- `name` has 3 to 30 characters. `phone`, `position` and `profileImage` are optional.
+- The user gets the company's next `jobId`. An `admin` has no `jobId`.
+
+The response `data` has the same shape as `user` in the [log-in response](#log-in-and-tokens).
+
+### Change a role
+
+`PATCH /admin-dashboard/{userId}` changes the role:
+
+```json
+{ "role": "user", "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9" }
+```
+
+| Change            | `companyId`                    | Result                                                  |
+| ----------------- | ------------------------------ | ------------------------------------------------------- |
+| `admin` to `user` | Required, of an active company | The account joins the company and gets its next `jobId` |
+| `user` to `admin` | Must be left out               | The account leaves its company and `jobId`              |
+
+Sending `companyId` for any other change, or leaving it out when it is needed, answers `400`.
+
+## Notifications
+
+`POST /notifications` saves a notification. `POST /notifications/send` takes the same body, saves it, and delivers it in the background.
+
+To a role inside a company:
+
+```json
+{
+  "title": "Maintenance",
+  "message": "Tonight at 22:00 UTC",
+  "module": "system",
+  "importance": "low",
+  "toRole": ["user"],
+  "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9"
+}
+```
+
+To named users:
+
+```json
+{
+  "title": "Welcome",
+  "message": "Hello",
+  "toUser": ["58bd857c-4926-449c-85f3-4cbd78d87fd5"]
+}
+```
+
+- `title` has at most 100 characters and `message` at most 500. `refId` is an optional reference of your own.
+- `importance` is `low` (the default), `medium` or `high`. `module` defaults to `system`.
+- `toRole` needs `companyId`. Without it the request answers `400`, and an unknown company answers `404`.
+- Ids in `toUser` that do not exist are left out. With a `companyId`, so are users of other companies. The response lists the users kept.
+
+Response `data`:
+
+```json
+{
+  "id": "8ef674fa-8761-4ecd-9dec-fcb5797a94aa",
+  "title": "Maintenance",
+  "refId": null,
+  "message": "Tonight at 22:00 UTC",
+  "module": "system",
+  "importance": "low",
+  "fromUserId": "1a954a5d-d846-4e13-bd7c-a33643a32c87",
+  "toRole": ["user"],
+  "toUser": [],
+  "status": "unread",
+  "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9",
+  "createdAt": "2026-12-24T15:15:12.792Z",
+  "updatedAt": "2026-12-24T15:15:12.792Z"
+}
+```
+
+### Reading
+
+- `GET /notifications` lists the caller's own notifications: those naming them, and those sent to their role in their company. Filter with `?status=unread`, `?status=read`, `?module=` or `?importance=`.
+- `status` is the caller's own. When one user reads a notification, it stays unread for the others.
+- `GET /notifications/unread/count` returns `{ "count": 1 }`.
+- `PATCH /notifications/mark/{notificationId}` returns the notification. `PATCH /notifications/mark-all` returns `{ "modifiedCount": 3 }`.
+
+How delivery works is in [Notification delivery](background-work.md#notification-delivery).
+
+## Dead letters
+
+`GET /outbox/dead-letters?topic=&page=1&limit=10` returns an array, newest first, without a `pagination` object. `limit` is at most 100.
+
+`GET /outbox/dead-letters/{id}` returns one:
+
+```json
+{
+  "id": "<message id>",
+  "topic": "user.created",
+  "payload": { "userId": "58bd857c-4926-449c-85f3-4cbd78d87fd5" },
+  "headers": {},
+  "key": null,
+  "createdAt": 1798132512603,
+  "attempts": 20,
+  "lastError": "Email not sent: MailError",
+  "history": [],
+  "reason": "exhausted",
+  "failedAt": 1798132612603
+}
+```
+
+`history` lists the failed attempts, oldest first. Times are in milliseconds since 1970.
+
+`POST /outbox/dead-letters/{id}/requeue` returns `{ "requeued": 1 }`, or `404` for an unknown id.
+
+## Health probes
+
+`GET /health` and `GET /ready` are outside `/api/v1` and public:
+
+```json
+{
+  "status": "success",
+  "data": { "status": "ok", "checks": { "database": "up", "cache": "up" } }
+}
+```
+
+`/health` has no checks. Their meaning is in [Health checks](deployment.md#health-checks).
+
+## Socket.io
+
+Connect to the server's root address with an access token:
+
+```js
+const socket = io('http://localhost:8000', {
+  transports: ['websocket'],
+  auth: { token: accessToken },
+});
+```
+
+An `Authorization: Bearer` header works too. Without `transports: ['websocket']`, a load balancer needs sticky sessions.
+
+| Event               | Direction        | Payload                                                             |
+| ------------------- | ---------------- | ------------------------------------------------------------------- |
+| `newNotification`   | Server to client | The notification, as in the response above                          |
+| `notificationRead`  | Server to client | `{ "notificationId" }`, after it is marked as read through the API  |
+| `notificationsRead` | Server to client | `{ "all": true }`, after all are marked as read through the API     |
+| `ping`              | Client to server | None. The server replies with `pong`                                |
+| `pong`              | Server to client | `{ "message": "pong", "timestamp": 1798132512603 }`                 |
+| `exception`         | Server to client | `{ "status": "error", "message" }` when a client message is refused |
+
+Reconnect with a fresh access token once the current one expires. A connection without a valid token fails with `connect_error`.
+
+## Related files
+
+- [security.md](security.md): roles, sessions, codes and rate limits
+- [background-work.md](background-work.md): delivery of notifications and emails
+- [testing.md](testing.md#postman): the Postman collection

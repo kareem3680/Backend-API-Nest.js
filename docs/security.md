@@ -1,0 +1,154 @@
+# Security
+
+This file covers roles, tenant isolation, sessions, passwords, one-time codes, rate limits, input validation and secrets.
+
+## Roles
+
+| Role          | Scope   | Companies | Users                                                | Notifications                     |
+| ------------- | ------- | --------- | ---------------------------------------------------- | --------------------------------- |
+| `super-admin` | Global  | Full      | Full, including `admin` accounts                     | Send, and read those sent to them |
+| `admin`       | Global  | None      | View all accounts; create and manage `user` accounts | Send, and read those sent to them |
+| `user`        | Company | None      | None                                                 | Read those sent to them           |
+
+- Global roles have no `companyId` and are not limited to one company.
+- Only one `super-admin` can exist. A partial unique index in the database enforces it.
+- Only the `super-admin` creates admins, grants the `admin` role, or changes, activates and deactivates `admin` accounts.
+- Nobody can change their own account through `/admin-dashboard`.
+- There is no self-registration. A global role creates users, and the [seed](database.md#seeding-the-super-admin) creates the `super-admin`.
+
+## Authorization
+
+Permissions use `@nestjs/authorization`. A route or socket handler that declares no permission is denied.
+
+| Policy                 | File                                                            | Rule                                                                   |
+| ---------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `CompanyPolicy`        | `src/modules/identity/companies/policies/company.policy.ts`     | `/companies/*` is for `super-admin`                                    |
+| `UserManagementPolicy` | `src/modules/identity/users/policies/user-management.policy.ts` | `/admin-dashboard/*` is for global roles, with the account rules above |
+| `NotificationPolicy`   | `src/modules/notifications/policies/notification.policy.ts`     | Sending needs a global role; reading needs a global role or a company  |
+| `DeadLetterPolicy`     | `src/shared/outbox/dead-letter.policy.ts`                       | `/outbox/dead-letters/*` is for `super-admin`                          |
+
+Own-account routes (`/profile/me`, `/update-password`, `/auth/log-out`) and socket messages use `@Can.Anyone()`: any signed-in user, acting only on their own account. Public routes use `@Public()`.
+
+A request without valid credentials gets `401`. A signed-in user without the permission gets `403`.
+
+## Tenant isolation
+
+- The company context comes from the user's database record, loaded on every request. It never comes from the client.
+- A `user` is always limited to their own company.
+- Global roles send `companyId` only when an operation needs a target company: creating a `user`, moving an `admin` to the `user` role, or sending a notification to a role.
+- A notification reaches a user when it names them, or when it names their role inside their own company. Recipients are resolved again at delivery time, within the notification's company.
+- Cache keys include the user, role and company (`src/modules/notifications/cache/notification.cache.ts`).
+
+### Suspended companies and deactivated users
+
+- Deactivating a company blocks log-in, token refresh, API calls and sockets for all its users. Their own `active` flag does not change, so reactivating the company restores only the users who are individually active. No user can be added to a suspended company.
+- Deactivating a user ends their sessions and sockets, and removes their push device tokens.
+- Changing a user's role disconnects their sockets, so they join the right rooms when they reconnect.
+
+## Sessions and tokens
+
+Authentication uses `@nestjs/authentication` (`src/modules/identity/auth`).
+
+- Log-in returns a JWT `accessToken` (`JWT_ACCESS_EXPIRE`, 15 minutes by default) and an opaque `refreshToken` (`JWT_REFRESH_EXPIRE`, 30 days by default).
+- API calls and sockets accept only access tokens. `/auth/refresh` accepts only refresh tokens.
+- Every request loads the user. A deactivated user, a member of a suspended company, or a token from before the last password change is refused at once.
+- Tokens carry the sign-in time in milliseconds (`signed_in_at_ms`), so a sign-in made just before a password change, in the same second, is refused too.
+- Each refresh token works once, and refreshing returns a new one. Using a spent token again is treated as theft and ends that sign-in.
+- Each log-in is its own session, so a user can be signed in on several devices.
+- Refresh tokens are stored as SHA-256 hashes in `refresh_tokens`.
+
+| Event                       | Refresh tokens              | Access tokens already issued                  | Sockets |
+| --------------------------- | --------------------------- | --------------------------------------------- | ------- |
+| Log-out                     | All revoked, on all devices | Expire on their own; clients discard them     | Closed  |
+| Password change or reset    | All revoked                 | Refused at once                               | Closed  |
+| User or company deactivated | All revoked                 | Refused while the user or company is inactive | Closed  |
+| Email change                | Kept                        | Kept                                          | Kept    |
+
+When log-in sends an `fcmToken`, that device token moves to the account signing in, so push notifications follow the current user of the device. Log-out removes the user's device tokens.
+
+### Sockets
+
+A socket is authenticated when it connects and again on every message. Browser clients can connect only from `ALLOWED_ORIGINS`. See [Socket.io](api.md#socketio) for the client side.
+
+## Passwords
+
+- New passwords need 8 to 128 characters with at least one letter and one number (`src/common/utils/password-policy.util.ts`).
+- Passwords are hashed with scrypt through `PasswordHasher`. A hash made with weaker scrypt parameters is replaced at the next successful log-in. An account whose stored hash is not scrypt has to reset its password.
+- The `User` entity refuses to save a password that is not hashed.
+- Log-in takes the same time whether or not the email exists.
+
+## Account emails
+
+Account emails are trimmed and lowercased everywhere, stored that way, and unique on `lower(email)`. Company emails are contact details and keep their casing.
+
+## One-time codes and tokens
+
+Password reset and email change share `src/modules/identity/verification`. The client steps are in [api.md](api.md#password-reset).
+
+**Requesting a code**
+
+- One request every 2 minutes and 5 per hour, for each user and purpose.
+- Password reset always gives the same answer, equally fast, whether or not the email is registered. A code is sent only to accounts that can sign in.
+- Email change needs the current password, and the code goes to the new address to prove ownership.
+- The code is generated when the email is sent. If sending is retried, a new code replaces the old one. A request not sent within 10 minutes is dropped.
+
+**The code**
+
+- 6 digits, valid 10 minutes, usable once, and cancelled after 5 wrong attempts.
+- Only an HMAC-SHA-256 of the user id, purpose and code is stored, keyed with `OTP_HMAC_SECRET`. A leaked table cannot be brute-forced offline, and a code never matches another user or purpose.
+- Attempts are counted in Redis before the code is compared. Without Redis no code is checked and the API answers `500`, so the attempt limit always holds.
+
+**The verification token**
+
+- A correct code returns a random 32-byte token, valid 10 minutes, usable once, and bound to the user and purpose. Only its hash is stored.
+- Spending the token deletes its row inside the same transaction as the change, so two concurrent uses cannot both succeed.
+- A new password-reset request replaces the pending code but keeps a token already verified, because anyone who knows an address can make that request. A new email-change request replaces both.
+- A password change, password reset or email change deletes every pending code and token of the user.
+
+After an email change, a notice goes to the old address.
+
+Changing `OTP_HMAC_SECRET` cancels the codes pending at that moment, not the verified tokens.
+
+## Rate limits
+
+HTTP routes are limited per client address and per route with `@nestjs/throttler`.
+
+| Routes                                                                        | Limit                                                                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Default                                                                       | `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (100 per minute by default) |
+| `POST /auth/log-in`                                                           | 10 per minute                                                                         |
+| Each `/forget-password/*` route                                               | 5 per minute                                                                          |
+| `send-email-code`, `verify-email-code` and `change-email` under `/profile/me` | 5 per minute                                                                          |
+| `/health`, `/ready`                                                           | None                                                                                  |
+
+- Over the limit, the API answers `429` with a `Retry-After` header in seconds, and the client stays blocked for the rest of the window.
+- Counters live in Redis and are shared by all instances. While Redis is down, each instance counts in its own memory.
+- The client address depends on `TRUST_PROXY`. See [Reverse proxy](deployment.md#reverse-proxy).
+- Incoming `notificationRead` socket messages have their own limit per connection, set by the `SOCKET_RATE_LIMIT_*` variables (20 per minute by default).
+
+## Input validation
+
+- Request bodies are validated with `class-validator` DTOs. Unknown fields are rejected with `400`.
+- Record ids in paths must be UUIDs.
+- List queries accept only the entity's own fields. Secret fields such as `password` are rejected.
+- Unique constraint violations answer `400`, also when two requests race.
+
+## HTTP protection
+
+`src/app.setup.ts` enables `helmet` security headers and CORS with credentials for the origins in `ALLOWED_ORIGINS`.
+
+## Secrets and personal data
+
+- `JWT_SECRET` and `OTP_HMAC_SECRET` are required, at least 32 bytes each, and must differ. The app refuses to start otherwise. Generate each with `openssl rand -base64 32`.
+- A failed environment check names the variable, never its value.
+- Logs carry ids only: no emails, IP addresses, user agents, tokens, codes or query strings. The `log` mail transport, which prints recipients, is refused in production.
+- Error responses hide internal messages and stack traces unless `NODE_ENV=development`.
+- The Docker image contains no `.env`.
+- Dependencies run no install scripts unless allowed. `allowScripts` in `package.json` denies those of `protobufjs` (a version warning) and `@firebase/util` (browser-SDK defaults), which the server does not need. `npm install-scripts ls` lists any new package that asks to run one.
+
+## Related files
+
+- [api.md](api.md): requests, responses and error codes
+- [decisions.md](decisions.md): why these choices were made
+- [deployment.md](deployment.md): environment rules, TLS and proxies
+- [testing.md](testing.md): the tests that guard permissions and isolation
