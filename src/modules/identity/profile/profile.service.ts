@@ -76,7 +76,9 @@ export class ProfileService {
         t('errors.profile.notFound', { args: { id: userId } }),
       );
     }
-    if (!(await this.authService.verifyPassword(user, currentPassword))) {
+    if (
+      !(await this.authService.verifyCurrentPassword(user, currentPassword))
+    ) {
       throw new UnauthorizedException(t('errors.password.currentInvalid'));
     }
     if (user.email === newEmail) {

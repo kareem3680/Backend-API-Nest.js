@@ -2,7 +2,6 @@
   "query": {
     "invalidField": "حقل غير صالح: {field}",
     "invalidOperator": "عامل غير صالح: {operator}. العوامل المدعومة: {operators}",
-    "invalidRelation": "علاقة غير صالحة: {relation}",
     "invalidValue": "قيمة غير صالحة للحقل {field}",
     "invalidList": "يحتاج الفلتر {operator} على الحقل {field} إلى قيم مفصولة بفواصل بلا عنصر فارغ",
     "tooManyValues": "يقبل الفلتر {operator} على الحقل {field} {max} قيمة على الأكثر",
@@ -12,6 +11,7 @@
   },
   "auth": {
     "invalidCredentials": "بيانات الدخول غير صحيحة",
+    "tooManyAttempts": "محاولات كثيرة فاشلة لكلمة المرور. يرجى المحاولة لاحقًا.",
     "userNotFound": "المستخدم غير موجود"
   },
   "session": {
@@ -94,6 +94,8 @@
     "authFailed": "فشل التحقق من الهوية",
     "forbidden": "غير مسموح لك بتنفيذ هذا الإجراء",
     "rateLimitExceeded": "عدد الطلبات كبير جدًا، يرجى التمهل",
+    "badRequest": "رسالة غير صالحة",
+    "notFound": "غير موجود",
     "internal": "خطأ داخلي في الخادم"
   }
 }

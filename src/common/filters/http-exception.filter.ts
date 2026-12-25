@@ -9,7 +9,8 @@ import { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { I18nService, type I18nKey } from '@nestjs/i18n';
 import { throttlerMessage } from '@nestjs/throttler';
-import { ApiError } from '../exceptions/api-error.exception.js';
+import { QueryFailedError } from 'typeorm';
+import { TooManyAttemptsException } from '../exceptions/too-many-attempts.exception.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 import { requestPath } from '../../common/utils/request-path.util.js';
 import { requestLocale } from '../../i18n/locale-resolution.js';
@@ -30,6 +31,11 @@ const KNOWN_MESSAGES: Record<string, I18nKey> = {
   'malformed token': 'errors.http.tokenMalformed',
   'invalid signature': 'errors.http.tokenInvalidSignature',
 };
+// PostgreSQL cannot store a NUL character, which JSON strings and query values may carry.
+const INVALID_BYTE_SEQUENCE = '22021';
+const hasUnstorableText = (exception: unknown): boolean =>
+  exception instanceof QueryFailedError &&
+  (exception.driverError as { code?: string }).code === INVALID_BYTE_SEQUENCE;
 const ROUTE_NOT_FOUND = /^Cannot ([A-Z]+) (\S+)$/;
 
 @Catch()
@@ -50,10 +56,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let message = 'Internal server error';
     let errorStack: string | undefined;
 
-    if (exception instanceof ApiError) {
-      statusCode = exception.statusCode;
-      message = exception.message;
-    } else if (exception instanceof HttpException) {
+    if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
       const exceptionResponse = exception.getResponse();
 
@@ -72,6 +75,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       } else {
         message = exception.message;
       }
+    } else if (hasUnstorableText(exception)) {
+      statusCode = HttpStatus.BAD_REQUEST;
+      message = 'Bad Request';
     } else if (exception instanceof Error) {
       message = exception.message;
       errorStack = exception.stack;
@@ -103,6 +109,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       responseBody.stack = errorStack;
     }
 
+    if (exception instanceof TooManyAttemptsException) {
+      response.setHeader('Retry-After', exception.retryAfterSeconds);
+    }
     response.status(statusCode).json(responseBody);
   }
 

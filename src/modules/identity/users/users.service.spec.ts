@@ -170,6 +170,7 @@ describe('UsersService account management rules', () => {
       'a2',
       'user',
       'company-b',
+      undefined,
     );
     expect(stored.get('a2')).toMatchObject({
       role: 'user',
@@ -191,7 +192,12 @@ describe('UsersService account management rules', () => {
 
     await service.updateUserRole('u1', { role: 'admin' }, superAdmin);
 
-    expect(changeRoleAndCompany).toHaveBeenCalledWith('u1', 'admin', null);
+    expect(changeRoleAndCompany).toHaveBeenCalledWith(
+      'u1',
+      'admin',
+      null,
+      undefined,
+    );
     expect(stored.get('u1')).toMatchObject({
       role: 'admin',
       companyId: null,

@@ -30,7 +30,7 @@ describe('PasswordService reset flow', () => {
   let disconnectSessions: ReturnType<typeof vi.fn>;
   let hasher: PasswordHasher;
   let authService: Record<
-    'issueTokens' | 'verifyPassword',
+    'issueTokens' | 'verifyCurrentPassword',
     ReturnType<typeof vi.fn>
   >;
   let service: PasswordService;
@@ -93,7 +93,7 @@ describe('PasswordService reset flow', () => {
       issueTokens: vi
         .fn()
         .mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
-      verifyPassword: vi.fn().mockResolvedValue(true),
+      verifyCurrentPassword: vi.fn().mockResolvedValue(true),
     };
 
     service = new PasswordService(

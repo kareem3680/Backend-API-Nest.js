@@ -69,6 +69,7 @@ const PROTECTED_ROUTES: RouteCase[] = [
     expected: SIGNED_IN,
   },
   { method: 'put', path: '/profile/me/change-email', expected: SIGNED_IN },
+  { method: 'put', path: '/profile/me/push-device', expected: SIGNED_IN },
 
   { method: 'post', path: '/companies', expected: SUPER_ADMIN },
   { method: 'get', path: '/companies', expected: SUPER_ADMIN },
@@ -113,7 +114,7 @@ const PROTECTED_ROUTES: RouteCase[] = [
   { method: 'patch', path: `/notifications/mark/${id}`, expected: SIGNED_IN },
   { method: 'patch', path: '/notifications/mark-all', expected: SIGNED_IN },
 
-  // Last: it ends the caller's sessions (their access tokens stay valid until they expire).
+  // Last: it ends the caller's sessions, access tokens included.
   { method: 'post', path: '/auth/log-out', expected: SIGNED_IN },
 ];
 
@@ -242,7 +243,7 @@ describe('Authorization (e2e)', () => {
         : [],
     );
 
-    expect(served).toHaveLength(39);
+    expect(served).toHaveLength(40);
     expect(new Set(covered)).toEqual(new Set(served));
   });
 });

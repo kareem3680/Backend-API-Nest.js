@@ -199,7 +199,7 @@ export class UsersService {
 
     const user = await this.findManageableUser(id, requester);
 
-    const { role, companyId } = updateUserDto;
+    const { role, companyId, position } = updateUserDto;
     const leavesGlobalScope = isGlobalRole(user.role) && !isGlobalRole(role);
     const entersGlobalScope = !isGlobalRole(user.role) && isGlobalRole(role);
     if (companyId && !leavesGlobalScope) {
@@ -217,9 +217,13 @@ export class UsersService {
         user.id,
         role,
         leavesGlobalScope ? companyId! : null,
+        position,
       );
-    } else if (roleChanged) {
-      updatedUser = await this.usersRepository.update(user.id, { role });
+    } else if (roleChanged || position !== undefined) {
+      updatedUser = await this.usersRepository.update(user.id, {
+        role,
+        position,
+      });
     }
     if (!updatedUser) {
       throw new NotFoundException(t('errors.user.notFound'));

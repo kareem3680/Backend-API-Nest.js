@@ -159,7 +159,7 @@ export class PasswordService {
       throw new NotFoundException(t('errors.password.userNotFound'));
     }
 
-    const isMatch = await this.authService.verifyPassword(
+    const isMatch = await this.authService.verifyCurrentPassword(
       user,
       currentPassword,
     );

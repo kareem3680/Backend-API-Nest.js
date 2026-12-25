@@ -59,12 +59,17 @@ export class UsersRepository extends BaseRepository<User> {
     userId: string,
     role: UserRole,
     companyId: string | null,
+    position?: string | null,
   ): Promise<User> {
     return this.dataSource.transaction(async (manager) => {
       const jobId = companyId
         ? await this.allocateJobId(manager, companyId)
         : null;
-      await manager.update(User, { id: userId }, { role, companyId, jobId });
+      await manager.update(
+        User,
+        { id: userId },
+        { role, companyId, jobId, position },
+      );
       return manager.findOneByOrFail(User, { id: userId });
     });
   }

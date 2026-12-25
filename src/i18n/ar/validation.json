@@ -12,6 +12,7 @@
   "isUuid": "يجب أن يكون {property} معرّف UUID",
   "isArray": "يجب أن يكون {property} مصفوفة",
   "isDateString": "يجب أن يكون {property} تاريخًا بصيغة ISO 8601",
+  "isByteLength": "يجب أن يكون حجم {property} بين {constraint1} و{constraint2} بايت",
   "matches": "يجب أن تطابق قيمة {property} الصيغة {constraint1}",
   "min": "يجب ألا يقل {property} عن {constraint1}",
   "max": "يجب ألا يزيد {property} عن {constraint1}",

@@ -7,13 +7,18 @@ import { ProfileResponseDto } from './dto/profile-response.dto.js';
 import { RequestEmailChangeDto } from './dto/request-email-change.dto.js';
 import { VerifyEmailChangeDto } from './dto/verify-email-change.dto.js';
 import { ChangeEmailDto } from './dto/change-email.dto.js';
+import { RegisterPushDeviceDto } from './dto/register-push-device.dto.js';
+import { AuthService } from '../auth/auth.service.js';
 import { Can } from '@nestjs/authorization';
 import type { Request } from '../../../common/interfaces/request.interface.js';
 
 @Controller('profile')
 @Can.Anyone()
 export class ProfileController {
-  constructor(private profileService: ProfileService) {}
+  constructor(
+    private profileService: ProfileService,
+    private authService: AuthService,
+  ) {}
 
   @Get('me')
   async getMyProfile(@Req() req: Request): Promise<ProfileResponseDto> {
@@ -26,6 +31,19 @@ export class ProfileController {
     @Body() updateProfileDto: UpdateProfileDto,
   ): Promise<ProfileResponseDto> {
     return this.profileService.updateMyProfile(req.user!.id, updateProfileDto);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Put('me/push-device')
+  async registerPushDevice(
+    @Req() req: Request,
+    @Body() { fcmToken }: RegisterPushDeviceDto,
+  ): Promise<{ status: string; message: string }> {
+    await this.authService.registerDevice(req.user!, fcmToken);
+    return {
+      status: 'success',
+      message: t('messages.profile.pushDeviceRegistered'),
+    };
   }
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })

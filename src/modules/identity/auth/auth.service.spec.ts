@@ -16,7 +16,11 @@ import { User } from '../entities/user.entity.js';
 import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
+import { RedisThrottlerStorage } from '../../../shared/cache/redis-throttler.storage.js';
+import { PasswordAttempts } from './password-attempts.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
+
+const IP = '203.0.113.7';
 
 describe('AuthService tokens', () => {
   const key = 'test-secret-that-is-at-least-32-bytes-long';
@@ -30,6 +34,7 @@ describe('AuthService tokens', () => {
   let storedHashes: Map<string, string>;
   const hasher = new PasswordHasher({ logN: 11 });
   let socketGateway: { disconnectSessions: ReturnType<typeof vi.fn> };
+  let storage: Record<'increment' | 'reset', ReturnType<typeof vi.fn>>;
   let manager: Record<'query' | 'delete', ReturnType<typeof vi.fn>>;
   let service: AuthService;
 
@@ -66,6 +71,10 @@ describe('AuthService tokens', () => {
       }),
     });
     socketGateway = { disconnectSessions: vi.fn() };
+    storage = {
+      increment: vi.fn().mockResolvedValue({ isBlocked: false }),
+      reset: vi.fn().mockResolvedValue(undefined),
+    };
     manager = {
       query: vi.fn((sql: string) => {
         if (!sql.startsWith('UPDATE users')) {
@@ -91,6 +100,7 @@ describe('AuthService tokens', () => {
         transaction: (work: (tx: typeof manager) => Promise<unknown>) =>
           work(manager),
       } as unknown as DataSource,
+      new PasswordAttempts(storage as unknown as RedisThrottlerStorage),
     );
   });
 
@@ -99,7 +109,7 @@ describe('AuthService tokens', () => {
       user.password = await hasher.hash('Secret123');
 
       await expect(
-        service.validateUser('a@example.com', 'Secret123'),
+        service.validateUser('a@example.com', 'Secret123', IP),
       ).resolves.toBe(user);
       expect(storedHashes.size).toBe(0);
     });
@@ -110,7 +120,7 @@ describe('AuthService tokens', () => {
         '$2b$08$PO0j2J.W1BCf/eX9ZP4HleRHJ/meOLvUx8Wt3GSYlryP7riEzmvDm';
 
       await expect(
-        service.validateUser('a@example.com', 'Passw0rd'),
+        service.validateUser('a@example.com', 'Passw0rd', IP),
       ).resolves.toBeNull();
       expect(storedHashes.size).toBe(0);
     });
@@ -125,7 +135,7 @@ describe('AuthService tokens', () => {
         return Promise.resolve(snapshot);
       });
 
-      await service.validateUser('a@example.com', 'Old12345');
+      await service.validateUser('a@example.com', 'Old12345', IP);
 
       expect(storedHashes.size).toBe(0);
       expect(user.password).toBe(changed);
@@ -135,7 +145,7 @@ describe('AuthService tokens', () => {
       user.password = await new PasswordHasher({ logN: 10 }).hash('Secret123');
 
       await expect(
-        service.validateUser('a@example.com', 'wrong'),
+        service.validateUser('a@example.com', 'wrong', IP),
       ).resolves.toBeNull();
       expect(storedHashes.size).toBe(0);
     });
@@ -143,16 +153,48 @@ describe('AuthService tokens', () => {
     it('upgrades a scrypt hash made with weaker parameters', async () => {
       user.password = await new PasswordHasher({ logN: 10 }).hash('Secret123');
 
-      await service.validateUser('a@example.com', 'Secret123');
+      await service.validateUser('a@example.com', 'Secret123', IP);
 
       expect(hasher.needsRehash(storedHashes.get('user-1')!)).toBe(false);
+    });
+
+    it('checks no password while the account and address are over the limit', async () => {
+      storage.increment.mockResolvedValue({
+        isBlocked: true,
+        timeToBlockExpire: 42,
+      });
+      const verify = vi.spyOn(hasher, 'verify');
+
+      for (const email of ['a@example.com', 'nobody@example.com']) {
+        await expect(
+          service.validateUser(email, 'Secret123', IP),
+        ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 42 });
+      }
+      expect(verify).not.toHaveBeenCalled();
+      verify.mockRestore();
+    });
+
+    it('counts every attempt before the check, and clears the count only for a right password', async () => {
+      user.password = await hasher.hash('Secret123');
+
+      await service.validateUser('a@example.com', 'wrong', IP);
+      await service.validateUser('nobody@example.com', 'wrong', IP);
+      expect(storage.increment).toHaveBeenCalledTimes(2);
+      expect(storage.reset).not.toHaveBeenCalled();
+
+      await service.validateUser('a@example.com', 'Secret123', IP);
+      expect(storage.reset).toHaveBeenCalledTimes(1);
+      const keys = storage.increment.mock.calls.map(([key]) => String(key));
+      expect(keys[0]).toBe(keys[2]);
+      expect(keys[1]).not.toBe(keys[0]);
+      expect(keys.join()).not.toMatch(/example|203\.0/);
     });
 
     it('runs a hash check for an unknown email too', async () => {
       const verify = vi.spyOn(hasher, 'verify');
 
       await expect(
-        service.validateUser('nobody@example.com', 'Secret123'),
+        service.validateUser('nobody@example.com', 'Secret123', IP),
       ).resolves.toBeNull();
       expect(verify).toHaveBeenCalledWith('Secret123', undefined);
       verify.mockRestore();
@@ -233,10 +275,10 @@ describe('AuthService tokens', () => {
     });
     usersRepository.findOne.mockResolvedValueOnce(changedMeanwhile);
 
-    const { accessToken, refreshToken } = await service.login({
-      email: 'a@example.com',
-      password: 'Secret123',
-    });
+    const { accessToken, refreshToken } = await service.login(
+      { email: 'a@example.com', password: 'Secret123' },
+      IP,
+    );
 
     const claims = JSON.parse(
       Buffer.from(accessToken.split('.')[1], 'base64url').toString(),

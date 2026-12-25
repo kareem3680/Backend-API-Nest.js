@@ -86,6 +86,26 @@ export class RedisThrottlerStorage
     }
   }
 
+  /** Forgets the key's hits and its block; without Redis, those counted in this instance. */
+  async reset(key: string, throttlerName: string): Promise<void> {
+    if (this.fallback.storage.has(key)) {
+      this.fallback['resetBlockedRequest'](key, throttlerName);
+    }
+    const tagged = `{${throttlerName}:${key}}`;
+    await this.cacheService
+      .evalOrFail(
+        "return redis.call('DEL', KEYS[1], KEYS[2])",
+        [`${tagged}:hits`, `${tagged}:block`],
+        [],
+        NAMESPACE,
+      )
+      .catch((error: Error) =>
+        this.logger.warn('Rate limit not cleared: Redis unavailable', {
+          error: error.message,
+        }),
+      );
+  }
+
   onApplicationShutdown(): void {
     this.fallback.onApplicationShutdown();
   }

@@ -17,6 +17,11 @@ import { User } from '../entities/user.entity.js';
 import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { endSessions } from './end-sessions.js';
 import {
+  PasswordAttempts,
+  currentPasswordAttemptsKey,
+  logInAttemptsKey,
+} from './password-attempts.service.js';
+import {
   PASSWORD_VERSION_CLAIM,
   SESSION_ERRORS,
   SESSION_VERSION_CLAIM,
@@ -42,12 +47,19 @@ export class AuthService {
     private socketGateway: SocketGateway,
     private passwordHasher: PasswordHasher,
     private dataSource: DataSource,
+    private passwordAttempts: PasswordAttempts,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<User | null> {
+  async validateUser(
+    email: string,
+    password: string,
+    ip: string,
+  ): Promise<User | null> {
     const user = await this.usersRepository.findByEmailWithPassword(email);
-
-    const isPasswordValid = await this.verifyPassword(user, password);
+    const isPasswordValid = await this.passwordAttempts.guard(
+      logInAttemptsKey(email, ip),
+      () => this.verifyPassword(user, password),
+    );
     if (!user || !isPasswordValid) {
       return null;
     }
@@ -63,11 +75,22 @@ export class AuthService {
     return user;
   }
 
+  /** Checks the password a signed-in user confirms a change with, limiting guesses per user. */
+  async verifyCurrentPassword(user: User, password: string): Promise<boolean> {
+    return this.passwordAttempts.guard(
+      currentPasswordAttemptsKey(user.id),
+      () => this.verifyPassword(user, password),
+    );
+  }
+
   /**
    * Checks a password in the same time whether or not the user exists, and
    * replaces an outdated hash once the password is known.
    */
-  async verifyPassword(user: User | null, password: string): Promise<boolean> {
+  private async verifyPassword(
+    user: User | null,
+    password: string,
+  ): Promise<boolean> {
     const stored = user?.password;
     const valid = await this.passwordHasher.verify(password, stored);
     if (valid && user && this.passwordHasher.needsRehash(stored!)) {
@@ -76,10 +99,11 @@ export class AuthService {
     return valid;
   }
 
-  async login(loginDto: LoginDto): Promise<AuthResponseDto> {
+  async login(loginDto: LoginDto, ip: string): Promise<AuthResponseDto> {
     const validatedUser = await this.validateUser(
       loginDto.email,
       loginDto.password,
+      ip,
     );
 
     if (!validatedUser) {
@@ -120,6 +144,14 @@ export class AuthService {
     response.refreshToken = tokens.refreshToken;
 
     return response;
+  }
+
+  /** Adds a push device to the session's account; refused once the session has ended. */
+  async registerDevice(session: User, fcmToken: string): Promise<void> {
+    if (!(await this.usersRepository.assignFcmToken(session, fcmToken))) {
+      throw new UnauthorizedException(SESSION_ERRORS.ENDED);
+    }
+    this.logger.info('Push device registered', { userId: session.id });
   }
 
   /** Rotates the refresh token; a spent token is a 401 and ends its whole sign-in. */

@@ -2,7 +2,6 @@
   "query": {
     "invalidField": "Invalid field: {field}",
     "invalidOperator": "Invalid operator: {operator}. Supported operators: {operators}",
-    "invalidRelation": "Invalid relation: {relation}",
     "invalidValue": "Invalid value for {field}",
     "invalidList": "The {operator} filter on {field} needs comma-separated values with no empty item",
     "tooManyValues": "The {operator} filter on {field} accepts at most {max} values",
@@ -12,6 +11,7 @@
   },
   "auth": {
     "invalidCredentials": "Invalid credentials",
+    "tooManyAttempts": "Too many failed password attempts. Please try again later.",
     "userNotFound": "User not found"
   },
   "session": {
@@ -94,6 +94,8 @@
     "authFailed": "Authentication failed",
     "forbidden": "You are not allowed to do this",
     "rateLimitExceeded": "Too many requests, please slow down",
+    "badRequest": "Invalid message",
+    "notFound": "Not found",
     "internal": "Internal server error"
   }
 }

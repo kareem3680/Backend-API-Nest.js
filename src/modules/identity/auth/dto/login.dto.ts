@@ -1,4 +1,5 @@
 import { IsString, IsOptional } from 'class-validator';
+import { IsFcmToken } from '../../../../common/utils/fcm-token.util.js';
 import { IsAccountEmail } from '../../../../common/utils/email.util.js';
 
 export class LoginDto {
@@ -9,6 +10,7 @@ export class LoginDto {
   password!: string;
 
   @IsOptional()
-  @IsString()
+  // Empty means no device, as when it is left out.
+  @IsFcmToken(0)
   fcmToken?: string;
 }
