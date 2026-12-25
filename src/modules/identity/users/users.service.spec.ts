@@ -28,6 +28,7 @@ describe('UsersService account management rules', () => {
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
   let deactivate: ReturnType<typeof vi.fn>;
   let changeRoleAndCompany: ReturnType<typeof vi.fn>;
+  let update: ReturnType<typeof vi.fn>;
   let service: UsersService;
 
   const admin: UserManagementRequester = {
@@ -69,11 +70,15 @@ describe('UsersService account management rules', () => {
           }),
         ),
     );
+    update = vi.fn((id: string, data: Partial<User>) =>
+      Promise.resolve(Object.assign(stored.get(id)!, data)),
+    );
     const usersRepository = {
       findOne: vi.fn((id: string) => Promise.resolve(stored.get(id) ?? null)),
       findOneByCondition: vi.fn(),
       deactivate,
       changeRoleAndCompany,
+      update,
     };
 
     service = new UsersService(
@@ -155,6 +160,18 @@ describe('UsersService account management rules', () => {
       superAdmin,
     );
     expect(socketGateway.disconnectUser).toHaveBeenCalledWith('a2');
+  });
+
+  it('writes only the position when the role stays, so a concurrent role change is kept', async () => {
+    addUser('u1', 'user');
+
+    await service.updateUserRole(
+      'u1',
+      { role: 'user', position: 'Lead' },
+      admin,
+    );
+
+    expect(update).toHaveBeenCalledExactlyOnceWith('u1', { position: 'Lead' });
   });
 
   it('lets the super admin move an admin into a company, which it then belongs to', async () => {

@@ -219,11 +219,9 @@ export class UsersService {
         leavesGlobalScope ? companyId! : null,
         position,
       );
-    } else if (roleChanged || position !== undefined) {
-      updatedUser = await this.usersRepository.update(user.id, {
-        role,
-        position,
-      });
+    } else if (position !== undefined) {
+      // Not the role, which is unchanged here: another request may have changed it since the read.
+      updatedUser = await this.usersRepository.update(user.id, { position });
     }
     if (!updatedUser) {
       throw new NotFoundException(t('errors.user.notFound'));
