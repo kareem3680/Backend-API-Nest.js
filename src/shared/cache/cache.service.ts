@@ -203,22 +203,4 @@ export class CacheService implements OnModuleInit, BeforeApplicationShutdown {
       return false;
     }
   }
-
-  async wrap<T>(
-    key: string,
-    fetchFn: () => Promise<T>,
-    ttl?: number,
-    namespace?: string,
-  ): Promise<T> {
-    const cached = await this.get<T>(key, namespace);
-    if (cached !== null) {
-      return cached;
-    }
-
-    const fresh = await fetchFn();
-    if (fresh !== null && fresh !== undefined) {
-      await this.set(key, fresh, ttl, namespace);
-    }
-    return fresh;
-  }
 }
