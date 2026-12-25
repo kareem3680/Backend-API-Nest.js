@@ -53,6 +53,7 @@ export class UsersService {
     requesterRole: UserRole,
     requesterCompanyId: string | null | undefined,
     createUserDto: CreateUserDto,
+    locale?: string,
   ): Promise<UserResponseDto> {
     const {
       role,
@@ -125,7 +126,7 @@ export class UsersService {
 
     const newUser = await this.usersRepository
       .createUserWithJobId(userData, (manager, created) =>
-        this.outbox.add(manager, userCreatedMessage(created.id)),
+        this.outbox.add(manager, userCreatedMessage(created.id, locale)),
       )
       .catch((error: unknown) => {
         // A concurrent request can take the email between the check above and the insert.

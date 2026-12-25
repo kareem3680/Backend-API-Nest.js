@@ -8,5 +8,8 @@
   },
   "emailChanged": {
     "subject": "Your email address was changed"
+  },
+  "welcome": {
+    "subject": "Welcome to {brand}!"
   }
 }

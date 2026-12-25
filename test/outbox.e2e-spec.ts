@@ -172,6 +172,44 @@ describe('Outbox delivery (e2e)', () => {
     expect(stored).toEqual([]);
   });
 
+  it.each([
+    ['ar', 'مرحبًا بك في Backend API!', '<html lang="ar" dir="rtl">'],
+    [
+      'ar-EG,en;q=0.5',
+      'مرحبًا بك في Backend API!',
+      '<html lang="ar" dir="rtl">',
+    ],
+    ['fr', 'Welcome to Backend API!', '<html lang="en">'],
+  ])(
+    'sends the welcome email in the language of the creating request (%s)',
+    async (language, subject, html) => {
+      const email = `welcome-${Date.now()}-${language.length}@user.test`;
+      const { accessToken } = await tokensFor(ctx, superAdmin);
+
+      await request(ctx.app.getHttpServer())
+        .post(api('/admin-dashboard'))
+        .send({
+          name: 'Welcome',
+          email,
+          password: 'Passw0rd',
+          passwordConfirmation: 'Passw0rd',
+          role: 'user',
+          companyId: companyA.id,
+        })
+        .set({
+          Authorization: `Bearer ${accessToken}`,
+          'Accept-Language': language,
+        })
+        .expect(201);
+
+      const mail = await waitFor(async () =>
+        Promise.resolve(ctx.mailbox.find({ to: email })),
+      );
+      expect(mail.subject).toBe(subject);
+      expect(mail.html).toContain(html);
+    },
+  );
+
   it('queues no welcome email when user creation rolls back', async () => {
     const suspended = await createCompany(ctx, 'outbox-suspended');
     await ctx.dataSource

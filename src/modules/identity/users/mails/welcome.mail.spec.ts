@@ -1,4 +1,6 @@
+import { join } from 'path';
 import { Test } from '@nestjs/testing';
+import { I18nModule, JsonI18nLoader } from '@nestjs/i18n';
 import { ConfigModule } from '@nestjs/config';
 import { Mailer } from '@nestjs/mail';
 import { EmailModule } from '../../../../shared/email/email.module.js';
@@ -13,6 +15,11 @@ describe('WelcomeMail', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        I18nModule.forRoot({
+          loader: new JsonI18nLoader({
+            path: join(import.meta.dirname, '../../../../i18n'),
+          }),
+        }),
         ObservabilityModule,
         EmailModule,
       ],
@@ -30,10 +37,25 @@ describe('WelcomeMail', () => {
       data: { name: '<b>Ann</b>' },
     });
 
+    expect(mail.subject).toBe('Welcome to Backend API!');
     expect(mail.html).toContain('<html lang="en">');
     expect(mail.html).toContain('Hello &lt;b&gt;Ann&lt;/b&gt;,');
     expect(mail.html).toContain('Your account has been successfully created!');
     expect(mail.text).toContain('Your account has been successfully created!');
     expect(mail.text).toContain('Contact your administrator');
+  });
+
+  it('renders in Arabic, right to left, for the Arabic locale', async () => {
+    const mail = await mailer.render(WelcomeMail, {
+      data: { name: 'Ann' },
+      locale: 'ar',
+    });
+
+    expect(mail.subject).toBe('مرحبًا بك في Backend API!');
+    expect(mail.html).toContain('<html lang="ar" dir="rtl">');
+    expect(mail.html).toContain('تم إنشاء حسابك بنجاح!');
+    expect(mail.text).toContain('مرحبًا Ann،');
+    expect(mail.text).toContain('تواصل مع المسؤول');
+    expect(mail.text).not.toContain('<');
   });
 });

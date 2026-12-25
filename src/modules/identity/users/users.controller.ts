@@ -9,7 +9,7 @@ import {
   Req,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { t } from '@nestjs/i18n';
+import { CurrentLocale, t } from '@nestjs/i18n';
 import { UsersService, UserManagementRequester } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -41,11 +41,13 @@ export class UsersController {
   async createUser(
     @Req() req: Request,
     @Body() createUserDto: CreateUserDto,
+    @CurrentLocale() locale: string,
   ): Promise<UserResponseDto> {
     return this.usersService.createUser(
       req.user!.role,
       companyContextOf(req.user!),
       createUserDto,
+      locale,
     );
   }
 
