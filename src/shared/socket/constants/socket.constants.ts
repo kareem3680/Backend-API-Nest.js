@@ -1,3 +1,5 @@
+import type { I18nKey } from '@nestjs/i18n';
+
 export const SOCKET_ROOM_PREFIXES = {
   USER: 'user_',
   ROLE: 'role_',
@@ -8,15 +10,21 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_READ: 'notificationRead',
   NOTIFICATIONS_READ: 'notificationsRead',
   SOCKET_ERROR: 'socketError',
+  EXCEPTION: 'exception',
   PING: 'ping',
   PONG: 'pong',
 } as const;
 
-export const SOCKET_ERROR_MESSAGES = {
-  AUTH_REQUIRED: 'Authentication required',
-  AUTH_FAILED: 'Authentication failed',
-  RATE_LIMIT_EXCEEDED: 'Too many requests, please slow down',
-} as const;
+// Codes are the same in every language; the message is translated for the socket.
+export const SOCKET_ERRORS = {
+  AUTH_REQUIRED: { statusCode: 401, key: 'errors.socket.authRequired' },
+  AUTH_FAILED: { statusCode: 401, key: 'errors.socket.authFailed' },
+  FORBIDDEN: { statusCode: 403, key: 'errors.socket.forbidden' },
+  RATE_LIMIT_EXCEEDED: {
+    statusCode: 429,
+    key: 'errors.socket.rateLimitExceeded',
+  },
+  INTERNAL_ERROR: { statusCode: 500, key: 'errors.socket.internal' },
+} as const satisfies Record<string, { statusCode: number; key: I18nKey }>;
 
-export type SocketErrorMessage =
-  (typeof SOCKET_ERROR_MESSAGES)[keyof typeof SOCKET_ERROR_MESSAGES];
+export type SocketErrorCode = keyof typeof SOCKET_ERRORS;

@@ -381,20 +381,65 @@ describe('Security and isolation (e2e)', () => {
   });
 
   describe('websocket sessions', () => {
-    const connect = (token: string): Socket =>
+    const connect = (
+      token: string | undefined,
+      options: { locale?: unknown; acceptLanguage?: string } = {},
+    ): Socket =>
       io(ctx.url.replace('[::1]', '127.0.0.1'), {
-        auth: { token },
+        auth: { token, locale: options.locale },
+        extraHeaders: options.acceptLanguage
+          ? { 'Accept-Language': options.acceptLanguage }
+          : undefined,
         transports: ['websocket'],
         reconnection: false,
         forceNew: true,
       });
+    const connectError = (socket: Socket) =>
+      new Promise<Error & { data?: unknown }>((resolve) =>
+        socket.on('connect_error', resolve),
+      );
 
     it('refuses a refresh token', async () => {
       const socket = connect(tokens[userB1.id].refreshToken);
-      const error = await new Promise<Error>((resolve) =>
-        socket.on('connect_error', resolve),
-      );
+      const error = await connectError(socket);
       expect(error.message).toBe('Authentication failed');
+      expect(error.data).toEqual({ code: 'AUTH_FAILED', statusCode: 401 });
+      socket.close();
+    });
+
+    it.each([
+      ['auth.locale', { locale: 'ar', acceptLanguage: 'en' }, 'ar'],
+      ['Accept-Language', { acceptLanguage: 'ar-EG,en;q=0.5' }, 'ar'],
+      [
+        'Accept-Language after an unsupported auth.locale',
+        { locale: 'fr', acceptLanguage: 'ar' },
+        'ar',
+      ],
+      [
+        'Accept-Language after a non-string auth.locale',
+        { locale: { ar: true }, acceptLanguage: 'ar' },
+        'ar',
+      ],
+      [
+        'the default for unsupported languages',
+        { locale: 'fr', acceptLanguage: 'de' },
+        'en',
+      ],
+    ])('translates connect_error from %s', async (_, options, language) => {
+      const socket = connect('not-a-token', options);
+      const error = await connectError(socket);
+      expect(error.message).toBe(
+        language === 'ar' ? 'فشل التحقق من الهوية' : 'Authentication failed',
+      );
+      expect(error.data).toEqual({ code: 'AUTH_FAILED', statusCode: 401 });
+      socket.close();
+    });
+
+    it('answers a missing token with AUTH_REQUIRED, before any user exists', async () => {
+      const socket = connect(undefined, { locale: 'ar' });
+      const error = await connectError(socket);
+      expect(error.message).toBe('تسجيل الدخول مطلوب');
+      expect(error.data).toEqual({ code: 'AUTH_REQUIRED', statusCode: 401 });
       socket.close();
     });
 
@@ -433,9 +478,12 @@ describe('Security and isolation (e2e)', () => {
       socket.on(SOCKET_EVENTS.PONG, () => (ponged = true));
       socket.emit(SOCKET_EVENTS.PING);
 
-      expect(await failure).toMatchObject({
+      expect(await failure).toEqual({
         status: 'error',
+        code: 'AUTH_FAILED',
         message: SESSION_ERRORS.DEACTIVATED,
+        statusCode: 401,
+        timestamp: expect.any(String),
       });
       expect(ponged).toBe(false);
       socket.close();

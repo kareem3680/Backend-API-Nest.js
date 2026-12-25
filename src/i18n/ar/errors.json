@@ -87,5 +87,12 @@
     "tokenExpired": "انتهت صلاحية رمز الدخول",
     "tokenMalformed": "رمز الدخول غير صالح",
     "tokenInvalidSignature": "توقيع رمز الدخول غير صالح"
+  },
+  "socket": {
+    "authRequired": "تسجيل الدخول مطلوب",
+    "authFailed": "فشل التحقق من الهوية",
+    "forbidden": "غير مسموح لك بتنفيذ هذا الإجراء",
+    "rateLimitExceeded": "عدد الطلبات كبير جدًا، يرجى التمهل",
+    "internal": "خطأ داخلي في الخادم"
   }
 }

@@ -9,15 +9,20 @@ import {
 } from '@nestjs/websockets';
 import { Server } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
-import { Injectable } from '@nestjs/common';
+import { Injectable, UseFilters } from '@nestjs/common';
 import { WsAuthenticator } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { SocketRateLimiter } from './socket.rate-limiter.js';
+import { SocketExceptionFilter } from './socket-exception.filter.js';
 import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper.js';
-import { emitSocketError } from './helpers/socket.error-handler.js';
+import { I18nService } from '@nestjs/i18n';
+import {
+  emitSocketError,
+  handshakeError,
+} from './helpers/socket.error-handler.js';
 import {
   SOCKET_EVENTS,
-  SOCKET_ERROR_MESSAGES,
+  type SocketErrorCode,
 } from './constants/socket.constants.js';
 import { isGlobalRole } from '../../common/constants/index.js';
 import type { AuthenticatedSocket } from './interfaces/socket.interface.js';
@@ -26,6 +31,7 @@ import { LoggerService } from '../../common/utils/logger.util.js';
 
 @Injectable()
 @WebSocketGateway()
+@UseFilters(SocketExceptionFilter)
 @Can.Anyone()
 export class SocketGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
@@ -39,6 +45,7 @@ export class SocketGateway
   constructor(
     private configService: ConfigService,
     private wsAuthenticator: WsAuthenticator,
+    private i18n: I18nService,
   ) {
     this.rateLimiter = new SocketRateLimiter(this.configService);
   }
@@ -47,18 +54,27 @@ export class SocketGateway
     this.logger.info('Socket Gateway initialized');
     this.server.use((socket: AuthenticatedSocket, next) => {
       this.handleAuth(socket)
-        .then(() => next())
-        .catch((err: Error) => next(err));
+        .then((refusal) =>
+          next(refusal && handshakeError(this.i18n, socket, refusal)),
+        )
+        .catch((err: unknown) => {
+          this.logger.error('Socket authentication error', {
+            stack: (err as Error).stack,
+          });
+          next(handshakeError(this.i18n, socket, 'INTERNAL_ERROR'));
+        });
     });
   }
 
-  private async handleAuth(socket: AuthenticatedSocket): Promise<void> {
+  private async handleAuth(
+    socket: AuthenticatedSocket,
+  ): Promise<SocketErrorCode | undefined> {
     const handshake = socket.handshake as {
       auth?: { token?: unknown };
       headers?: { authorization?: unknown };
     };
     if (!handshake.auth?.token && !handshake.headers?.authorization) {
-      throw new Error(SOCKET_ERROR_MESSAGES.AUTH_REQUIRED);
+      return 'AUTH_REQUIRED';
     }
 
     const result = await this.wsAuthenticator.authenticateConnection(
@@ -68,13 +84,14 @@ export class SocketGateway
     );
     const user: unknown = result?.user;
     if (!(user instanceof User)) {
-      throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
+      return 'AUTH_FAILED';
     }
     if (!isGlobalRole(user.role) && !user.companyId) {
-      throw new Error(SOCKET_ERROR_MESSAGES.AUTH_FAILED);
+      return 'AUTH_FAILED';
     }
 
     socket.user = user;
+    return undefined;
   }
 
   handleConnection(client: AuthenticatedSocket): void {
@@ -96,10 +113,19 @@ export class SocketGateway
       this.logger.warn(
         `Connection rejected: No companyId for non-global user, User: ${user.id}, Role: ${user.role}`,
       );
-      emitSocketError(client, SOCKET_ERROR_MESSAGES.AUTH_FAILED, 401);
+      emitSocketError(this.i18n, client, 'AUTH_FAILED');
       client.disconnect();
       return;
     }
+
+    // Every client event shares one budget per socket; over it, the event is dropped.
+    client.use((_packet, next) => {
+      if (this.rateLimiter.canSendRequest(user.id, client.id)) {
+        next();
+        return;
+      }
+      emitSocketError(this.i18n, client, 'RATE_LIMIT_EXCEEDED');
+    });
 
     const userRoom = getUserRoom(user.id);
     void client.join(userRoom);
@@ -146,13 +172,7 @@ export class SocketGateway
   handleNotificationRead(@ConnectedSocket() client: AuthenticatedSocket): void {
     const user = client.user;
     if (!user) {
-      emitSocketError(client, SOCKET_ERROR_MESSAGES.AUTH_FAILED, 401);
-      return;
-    }
-
-    if (!this.rateLimiter.canSendRequest(user.id, client.id)) {
-      emitSocketError(client, SOCKET_ERROR_MESSAGES.RATE_LIMIT_EXCEEDED, 429);
-      return;
+      emitSocketError(this.i18n, client, 'AUTH_FAILED');
     }
   }
 

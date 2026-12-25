@@ -87,5 +87,12 @@
     "tokenExpired": "token expired",
     "tokenMalformed": "malformed token",
     "tokenInvalidSignature": "invalid signature"
+  },
+  "socket": {
+    "authRequired": "Authentication required",
+    "authFailed": "Authentication failed",
+    "forbidden": "You are not allowed to do this",
+    "rateLimitExceeded": "Too many requests, please slow down",
+    "internal": "Internal server error"
   }
 }
