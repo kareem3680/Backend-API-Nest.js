@@ -35,18 +35,10 @@ export class PaginationDto {
   keyword?: string;
 
   @IsOptional()
-  @IsString()
-  searchFields?: string;
-
-  @IsOptional()
   @IsDateString()
   from?: string;
 
   @IsOptional()
   @IsDateString()
   to?: string;
-
-  @IsOptional()
-  @IsString()
-  populate?: string;
 }

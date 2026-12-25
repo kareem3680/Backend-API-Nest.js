@@ -1,8 +1,14 @@
 {
   "query": {
     "invalidField": "حقل غير صالح: {field}",
-    "invalidOperator": "عامل غير صالح: {operator}",
-    "invalidRelation": "علاقة غير صالحة: {relation}"
+    "invalidOperator": "عامل غير صالح: {operator}. العوامل المدعومة: {operators}",
+    "invalidRelation": "علاقة غير صالحة: {relation}",
+    "invalidValue": "قيمة غير صالحة للحقل {field}",
+    "invalidList": "يحتاج الفلتر {operator} على الحقل {field} إلى قيم مفصولة بفواصل بلا عنصر فارغ",
+    "tooManyValues": "يقبل الفلتر {operator} على الحقل {field} {max} قيمة على الأكثر",
+    "repeatedOperator": "الفلتر {operator} على الحقل {field} مكرر: أرسل كل عامل مرة واحدة",
+    "invalidDate": "تاريخ غير صالح في {param}",
+    "dateRangeOrder": "يجب ألا يكون from بعد to"
   },
   "auth": {
     "invalidCredentials": "بيانات الدخول غير صحيحة",

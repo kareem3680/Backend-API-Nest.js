@@ -7,7 +7,6 @@ export interface ApiFeaturesOptions {
   searchFields?: string[];
   from?: Date;
   to?: Date;
-  populate?: string[];
   filters?: FilterOperator;
   [key: string]: unknown;
 }

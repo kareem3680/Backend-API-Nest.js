@@ -58,6 +58,82 @@ describe('ApiFeatures', () => {
     );
   });
 
+  const parametersOf = (query: Record<string, unknown>) => {
+    const qb = dataSource.getRepository(User).createQueryBuilder('user');
+    ApiFeatures.fromRequest(qb, query).build();
+    return { sql: qb.getQuery(), parameters: qb.getParameters() };
+  };
+  const ID_A = '11111111-1111-4111-8111-111111111111';
+  const ID_B = '22222222-2222-4222-8222-222222222222';
+
+  it('filters with in and nin on trimmed, comma-separated values, as parameters', () => {
+    const { sql, parameters } = parametersOf({
+      'filters[role][in]': ' user , admin',
+      'filters[companyId][nin]': `${ID_A},${ID_B}`,
+    });
+
+    expect(sql).toContain('"user"."role" IN (:...role_in)');
+    expect(sql).toContain('"user"."company_id" NOT IN (:...companyId_nin)');
+    expect(parameters).toMatchObject({
+      role_in: ['user', 'admin'],
+      companyId_nin: [ID_A, ID_B],
+    });
+  });
+
+  it('converts each value to its column type', () => {
+    const { parameters } = parametersOf({
+      'filters[jobId][in]': '1,2',
+      'filters[active][eq]': 'true',
+      'filters[hireDate][gte]': '2026-01-01',
+      phone: '0123',
+    });
+
+    expect(parameters.jobId_in).toEqual([1, 2]);
+    expect(parameters.active_eq).toBe(true);
+    expect(parameters.hireDate_gte).toEqual(new Date('2026-01-01'));
+    expect(parameters.filter_phone).toBe('0123');
+  });
+
+  it.each([
+    ['an empty list', { 'filters[role][in]': '' }],
+    ['a blank list', { 'filters[role][in]': ' ' }],
+    ['an empty item', { 'filters[role][in]': 'user,,admin' }],
+    ['a trailing comma', { 'filters[role][nin]': 'user,' }],
+    [
+      '51 values',
+      {
+        'filters[jobId][in]': Array.from({ length: 51 }, (_, i) => i).join(','),
+      },
+    ],
+  ])('refuses %s', (_label, query) => {
+    expect(() => parametersOf(query)).toThrow(BadRequestException);
+  });
+
+  it('accepts 50 values', () => {
+    const values = Array.from({ length: 50 }, (_, i) => i);
+    expect(
+      parametersOf({ 'filters[jobId][in]': values.join(',') }).parameters
+        .jobId_in,
+    ).toEqual(values);
+  });
+
+  it.each([
+    ['an unknown operator', { 'filters[jobId][like]': '1' }],
+    ['a repeated operator', { 'filters[jobId][gte]': ['1', '2'] }],
+    ['a repeated in', { 'filters[role][in]': ['user', 'admin'] }],
+    ['an invalid enum', { 'filters[role][in]': 'user,boss' }],
+    ['an invalid enum in a plain filter', { role: 'boss' }],
+    ['an invalid UUID', { 'filters[companyId][eq]': 'abc' }],
+    ['an invalid UUID in a list', { 'filters[id][nin]': `${ID_A},abc` }],
+    ['an invalid number', { 'filters[jobId][gte]': 'abc' }],
+    ['a fractional integer', { 'filters[jobId][eq]': '1.5' }],
+    ['an integer out of range', { 'filters[jobId][lt]': '99999999999' }],
+    ['an invalid date', { 'filters[hireDate][gte]': 'not-a-date' }],
+    ['an invalid boolean', { active: 'maybe' }],
+  ])('refuses %s with a 400', (_label, query) => {
+    expect(() => parametersOf(query)).toThrow(BadRequestException);
+  });
+
   it('selects only requested columns plus id', () => {
     const sql = buildSql({ fields: 'name,email' });
 

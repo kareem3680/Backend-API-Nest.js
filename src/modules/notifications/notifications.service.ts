@@ -94,10 +94,8 @@ export class NotificationsService {
       sort: paginationDto.sort,
       fields: paginationDto.fields,
       keyword: paginationDto.keyword,
-      searchFields: paginationDto.searchFields,
       from: paginationDto.from,
       to: paginationDto.to,
-      populate: paginationDto.populate,
     };
 
     const combinedQuery = { ...plainPagination, ...query };

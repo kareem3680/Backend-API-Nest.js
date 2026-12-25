@@ -2,6 +2,7 @@ import { ObjectLiteral, SelectQueryBuilder, Brackets } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { BadRequestException } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
+import { isISO8601, isUUID } from 'class-validator';
 import {
   ApiFeaturesOptions,
   FilterOperator,
@@ -22,7 +23,6 @@ export class ApiFeatures<T extends ObjectLiteral> {
     'searchFields',
     'from',
     'to',
-    'populate',
     'filters',
   ];
   private static readonly NON_QUERYABLE_FIELDS = new Set([
@@ -30,6 +30,14 @@ export class ApiFeatures<T extends ObjectLiteral> {
     'changedPasswordAt',
   ]);
   private static readonly MAX_LIMIT = 100;
+  private static readonly MAX_LIST_VALUES = 50;
+  private static readonly INT_RANGES: Record<string, [number, number]> = {
+    smallint: [-32768, 32767],
+    int2: [-32768, 32767],
+    int: [-2147483648, 2147483647],
+    integer: [-2147483648, 2147483647],
+    int4: [-2147483648, 2147483647],
+  };
   private readonly validOperators: string[] = [
     'gte',
     'gt',
@@ -61,11 +69,17 @@ export class ApiFeatures<T extends ObjectLiteral> {
     const sort = query.sort as string;
     const fields = query.fields as string;
     const keyword = query.keyword as string;
-    const from = query.from ? new Date(query.from as string) : undefined;
-    const to = query.to ? new Date(query.to as string) : undefined;
-    const populate = query.populate
-      ? (query.populate as string).split(',')
-      : undefined;
+    // The search columns are fixed by each list; a client cannot choose them.
+    if ('searchFields' in query) {
+      throw new BadRequestException(
+        t('errors.query.invalidField', { args: { field: 'searchFields' } }),
+      );
+    }
+    const from = ApiFeatures.toDate(query.from, 'from');
+    const to = ApiFeatures.toDate(query.to, 'to');
+    if (from && to && from > to) {
+      throw new BadRequestException(t('errors.query.dateRangeOrder'));
+    }
 
     let filters: FilterOperator | undefined;
 
@@ -75,12 +89,8 @@ export class ApiFeatures<T extends ObjectLiteral> {
         const [, field, operator] = match;
         if (!filters) filters = {};
         if (!filters[field]) filters[field] = {};
-        const value = query[key];
-        if (typeof value === 'string' && !isNaN(Number(value))) {
-          filters[field][operator] = Number(value);
-        } else {
-          filters[field][operator] = value as string;
-        }
+        // Kept as sent, a string or, when repeated, an array: values are typed per column later.
+        filters[field][operator] = query[key] as string | string[];
       }
     });
 
@@ -95,9 +105,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
           'keyword',
           'from',
           'to',
-          'populate',
           'filters',
-          'searchFields',
         ].includes(key) &&
         !key.startsWith('filters[')
       ) {
@@ -114,10 +122,23 @@ export class ApiFeatures<T extends ObjectLiteral> {
       searchFields,
       from,
       to,
-      populate,
       filters,
       ...dynamicFilters,
     });
+  }
+
+  private static toDate(value: unknown, param: string): Date | undefined {
+    if (value === undefined || value === '') {
+      return undefined;
+    }
+    const date =
+      typeof value === 'string' && isISO8601(value) && new Date(value);
+    if (!date || Number.isNaN(date.getTime())) {
+      throw new BadRequestException(
+        t('errors.query.invalidDate', { args: { param } }),
+      );
+    }
+    return date;
   }
 
   private static toPositiveInt(value: unknown): number | undefined {
@@ -161,15 +182,119 @@ export class ApiFeatures<T extends ObjectLiteral> {
     return `${this.entityAlias}.${this.resolveColumn(field).propertyPath}`;
   }
 
-  private parseValue(value: unknown): string | number | boolean {
-    if (typeof value === 'string') {
-      if (!isNaN(Number(value))) {
-        return Number(value);
-      }
-      if (value === 'true') return true;
-      if (value === 'false') return false;
+  // Checks a value against its column type, so a malformed value answers 400 before it reaches
+  // the database, where it would fail the query.
+  private toColumnValue(
+    column: ColumnMetadata,
+    value: unknown,
+  ): string | number | boolean | Date {
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      throw this.invalidValue(column);
     }
-    return value as string;
+    const raw = String(value);
+    const text = raw.trim();
+    const type =
+      typeof column.type === 'string'
+        ? column.type.toLowerCase()
+        : column.type.name.toLowerCase();
+
+    if (column.enum) {
+      if (!column.enum.map(String).includes(text)) {
+        throw this.invalidValue(column);
+      }
+      return text;
+    }
+    if (type === 'uuid') {
+      if (!isUUID(text)) {
+        throw this.invalidValue(column);
+      }
+      return text;
+    }
+    if (type === 'boolean' || type === 'bool') {
+      if (text !== 'true' && text !== 'false') {
+        throw this.invalidValue(column);
+      }
+      return text === 'true';
+    }
+    const intRange = ApiFeatures.INT_RANGES[type];
+    if (intRange) {
+      const parsed = Number(text);
+      if (
+        !/^-?\d+$/.test(text) ||
+        parsed < intRange[0] ||
+        parsed > intRange[1]
+      ) {
+        throw this.invalidValue(column);
+      }
+      return parsed;
+    }
+    if (type === 'bigint' || type === 'int8') {
+      if (!/^-?\d{1,18}$/.test(text)) {
+        throw this.invalidValue(column);
+      }
+      return text;
+    }
+    if (
+      [
+        'numeric',
+        'decimal',
+        'real',
+        'float',
+        'float4',
+        'float8',
+        'double precision',
+        'number',
+      ].includes(type)
+    ) {
+      const parsed = Number(text);
+      if (text === '' || !Number.isFinite(parsed)) {
+        throw this.invalidValue(column);
+      }
+      return parsed;
+    }
+    if (type.startsWith('timestamp') || type === 'date') {
+      const parsed = new Date(text);
+      if (text === '' || Number.isNaN(parsed.getTime())) {
+        throw this.invalidValue(column);
+      }
+      return parsed;
+    }
+    return raw;
+  }
+
+  private invalidValue(column: ColumnMetadata): BadRequestException {
+    return new BadRequestException(
+      t('errors.query.invalidValue', { args: { field: column.propertyName } }),
+    );
+  }
+
+  private toColumnValues(
+    column: ColumnMetadata,
+    operator: string,
+    value: string | number,
+  ): (string | number | boolean | Date)[] {
+    const items = String(value)
+      .split(',')
+      .map((item) => item.trim());
+    if (items.includes('')) {
+      throw new BadRequestException(
+        t('errors.query.invalidList', {
+          args: { field: column.propertyName, operator },
+        }),
+      );
+    }
+    if (items.length > ApiFeatures.MAX_LIST_VALUES) {
+      throw new BadRequestException(
+        t('errors.query.tooManyValues', {
+          args: {
+            field: column.propertyName,
+            operator,
+            max: ApiFeatures.MAX_LIST_VALUES,
+          },
+        }),
+      );
+    }
+    return items.map((item) => this.toColumnValue(column, item));
   }
 
   filter(): this {
@@ -221,12 +346,19 @@ export class ApiFeatures<T extends ObjectLiteral> {
     if (this.queryString.filters) {
       Object.entries(this.queryString.filters).forEach(([field, operators]) => {
         Object.entries(operators).forEach(([operator, value]) => {
-          if (this.validOperators.includes(operator)) {
-            if (typeof value === 'object' && value !== null) {
-              return;
-            }
-            this.applyOperator(field, operator, value);
+          if (!this.validOperators.includes(operator)) {
+            throw new BadRequestException(
+              t('errors.query.invalidOperator', {
+                args: { operator, operators: this.validOperators.join(', ') },
+              }),
+            );
           }
+          if (typeof value !== 'string' && typeof value !== 'number') {
+            throw new BadRequestException(
+              t('errors.query.repeatedOperator', { args: { field, operator } }),
+            );
+          }
+          this.applyOperator(field, operator, value);
         });
       });
     }
@@ -237,7 +369,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
         const paramKey = `filter_${column.propertyName}`;
         this.queryBuilder.andWhere(
           `${this.entityAlias}.${column.propertyPath} = :${paramKey}`,
-          { [paramKey]: this.parseValue(value) },
+          { [paramKey]: this.toColumnValue(column, value) },
         );
       }
     });
@@ -245,12 +377,27 @@ export class ApiFeatures<T extends ObjectLiteral> {
     return this;
   }
 
-  private applyOperator(field: string, operator: string, value: unknown): void {
+  private applyOperator(
+    field: string,
+    operator: string,
+    value: string | number,
+  ): void {
     const column = this.resolveColumn(field);
     const paramKey = `${column.propertyName}_${operator}`;
     const snakeField = `${this.entityAlias}.${column.propertyPath}`;
-    const parsedValue = this.parseValue(value);
 
+    if (operator === 'in' || operator === 'nin') {
+      const condition = operator === 'in' ? 'IN' : 'NOT IN';
+      this.queryBuilder.andWhere(
+        `${snakeField} ${condition} (:...${paramKey})`,
+        {
+          [paramKey]: this.toColumnValues(column, operator, value),
+        },
+      );
+      return;
+    }
+
+    const parsedValue = this.toColumnValue(column, value);
     switch (operator) {
       case 'gte':
         this.queryBuilder.andWhere(`${snakeField} >= :${paramKey}`, {
@@ -281,20 +428,6 @@ export class ApiFeatures<T extends ObjectLiteral> {
         this.queryBuilder.andWhere(`${snakeField} != :${paramKey}`, {
           [paramKey]: parsedValue,
         });
-        break;
-      case 'in':
-        if (Array.isArray(value)) {
-          this.queryBuilder.andWhere(`${snakeField} IN (:...${paramKey})`, {
-            [paramKey]: value,
-          });
-        }
-        break;
-      case 'nin':
-        if (Array.isArray(value)) {
-          this.queryBuilder.andWhere(`${snakeField} NOT IN (:...${paramKey})`, {
-            [paramKey]: value,
-          });
-        }
         break;
       default:
         throw new BadRequestException(
@@ -384,26 +517,6 @@ export class ApiFeatures<T extends ObjectLiteral> {
     return this;
   }
 
-  populate(): this {
-    if (this.queryString.populate && this.queryString.populate.length > 0) {
-      const relations =
-        this.queryBuilder.expressionMap.mainAlias?.metadata.relations ?? [];
-      this.queryString.populate.forEach((relation) => {
-        const name = relation.trim();
-        if (!relations.some((r) => r.propertyName === name)) {
-          throw new BadRequestException(
-            t('errors.query.invalidRelation', { args: { relation } }),
-          );
-        }
-        this.queryBuilder.leftJoinAndSelect(
-          `${this.entityAlias}.${name}`,
-          name,
-        );
-      });
-    }
-    return this;
-  }
-
   async paginate(): Promise<this> {
     const page = this.queryString.page || 1;
     const limit = this.queryString.limit || 10;
@@ -426,12 +539,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
   }
 
   build(): this {
-    return this.filterByFields()
-      .filter()
-      .dateRange()
-      .populate()
-      .sort()
-      .select();
+    return this.filterByFields().filter().dateRange().sort().select();
   }
 
   async getManyAndCount(): Promise<[T[], number]> {

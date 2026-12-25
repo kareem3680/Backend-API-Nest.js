@@ -1118,11 +1118,6 @@
                   "disabled": true
                 },
                 {
-                  "key": "searchFields",
-                  "value": "name,name_ar",
-                  "disabled": true
-                },
-                {
                   "key": "active",
                   "value": "true",
                   "disabled": true

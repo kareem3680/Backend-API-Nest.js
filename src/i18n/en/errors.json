@@ -1,8 +1,14 @@
 {
   "query": {
     "invalidField": "Invalid field: {field}",
-    "invalidOperator": "Invalid operator: {operator}",
-    "invalidRelation": "Invalid relation: {relation}"
+    "invalidOperator": "Invalid operator: {operator}. Supported operators: {operators}",
+    "invalidRelation": "Invalid relation: {relation}",
+    "invalidValue": "Invalid value for {field}",
+    "invalidList": "The {operator} filter on {field} needs comma-separated values with no empty item",
+    "tooManyValues": "The {operator} filter on {field} accepts at most {max} values",
+    "repeatedOperator": "The {operator} filter on {field} is repeated: send each operator once",
+    "invalidDate": "Invalid date for {param}",
+    "dateRangeOrder": "from must not be after to"
   },
   "auth": {
     "invalidCredentials": "Invalid credentials",
