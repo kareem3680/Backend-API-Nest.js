@@ -175,6 +175,37 @@ describe('Data integrity (e2e)', () => {
         .expect(400);
     });
 
+    it.each(['/notifications', '/notifications/send'])(
+      'refuses a sender in the body of POST %s; the sender is the signed-in user',
+      async (path) => {
+        const res = await request(server())
+          .post(api(path))
+          .send({
+            title: 'Hello',
+            message: 'World',
+            toUser: [superAdmin.id],
+            from: first.id,
+          })
+          .set(bearer(tokens[superAdmin.id].accessToken))
+          .expect(400);
+        expect((res.body as { message: string }).message).toContain('from');
+
+        const sent = await request(server())
+          .post(api(path))
+          .send({ title: 'Hello', message: 'World', toUser: [superAdmin.id] })
+          .set(bearer(tokens[superAdmin.id].accessToken))
+          .expect(201);
+        const { id } = (sent.body as { data: { id: string } }).data;
+        expect(
+          (
+            await ctx.dataSource
+              .getRepository(Notification)
+              .findOneByOrFail({ id })
+          ).fromUserId,
+        ).toBe(superAdmin.id);
+      },
+    );
+
     it("refreshes recipients' cached lists when a notification is sent", async () => {
       await list(second);
       const before = await unreadCount(second);

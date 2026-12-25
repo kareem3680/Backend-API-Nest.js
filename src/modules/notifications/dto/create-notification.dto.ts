@@ -38,10 +38,6 @@ export class CreateNotificationDto {
   importance?: NotificationImportance;
 
   @IsOptional()
-  @IsUUID()
-  from?: string;
-
-  @IsOptional()
   @IsArray()
   @IsIn(USER_ROLES, { each: true })
   toRole?: UserRole[];
