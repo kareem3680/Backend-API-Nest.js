@@ -14,7 +14,7 @@ This file covers the design patterns used in the code, where they are, and what 
 | Fallback                 | `src/shared/cache/redis-throttler.storage.ts`                                                               | Rate limits still hold per instance while Redis is down                                         |
 | Versioned cache keys     | `src/modules/notifications/cache/notification.cache.ts`                                                     | Changing a version value invalidates all lists of a user or company at once                     |
 | Interceptor              | `src/common/interceptors/transform.interceptor.ts`                                                          | Gives every response the same envelope                                                          |
-| Exception filter         | `src/common/filters/http-exception.filter.ts`                                                               | Gives every error the same shape, translated and logged once                                    |
+| Exception filter         | `src/common/filters/http-exception.filter.ts`, `src/shared/socket/socket-exception.filter.ts`               | Gives every error the same shape, translated and logged once                                    |
 | Response DTO             | The `dto/*-response.dto.ts` files                                                                           | Only fields marked `@Expose()` leave the API                                                    |
 | Pessimistic lock         | `src/modules/identity/users/repository/users.repository.ts`                                                 | Two users created at once in a company cannot get the same `jobId`                              |
 

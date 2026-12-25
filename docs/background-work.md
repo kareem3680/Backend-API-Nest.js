@@ -37,12 +37,12 @@ Work that must happen after a database change uses a transactional outbox (`@nes
 
 Emails are sent with `@nestjs/mail`, only from outbox consumers, through `src/shared/email/email-sender.service.ts`.
 
-| Email             | Language                    |
-| ----------------- | --------------------------- |
-| Welcome           | English                     |
-| Reset code        | The language of the request |
-| Email-change code | The language of the request |
-| Email changed     | The language of the request |
+| Email             | Language                                          |
+| ----------------- | ------------------------------------------------- |
+| Welcome           | The language of the request that created the user |
+| Reset code        | The language of the request                       |
+| Email-change code | The language of the request                       |
+| Email changed     | The language of the request                       |
 
 - Each send is one attempt. The outbox is the only retry layer.
 - An email the mail server refuses for good (an SMTP 5xx reply, a bad address or template) goes straight to the dead letters.

@@ -53,6 +53,7 @@ Authentication uses `@nestjs/authentication` (`src/modules/identity/auth`).
 - API calls and sockets accept only access tokens. `/auth/refresh` accepts only refresh tokens.
 - Every request loads the user. A deactivated user, a member of a suspended company, or a token from before the last password change is refused at once.
 - Tokens carry the sign-in time in milliseconds (`signed_in_at_ms`), so a sign-in made just before a password change, in the same second, is refused too.
+- Tokens also carry the password version the log-in verified (`password_version`, read with the password hash). A log-in that checked the old password while it was being changed or reset gets tokens that access, refresh and sockets refuse. A log-in with the new password works.
 - Each refresh token works once, and refreshing returns a new one. Using a spent token again is treated as theft and ends that sign-in.
 - Each log-in is its own session, so a user can be signed in on several devices.
 - Refresh tokens are stored as SHA-256 hashes in `refresh_tokens`.
@@ -64,7 +65,7 @@ Authentication uses `@nestjs/authentication` (`src/modules/identity/auth`).
 | User or company deactivated | All revoked                 | Refused while the user or company is inactive | Closed  |
 | Email change                | Kept                        | Kept                                          | Kept    |
 
-When log-in sends an `fcmToken`, that device token moves to the account signing in, so push notifications follow the current user of the device. Log-out removes the user's device tokens.
+When log-in sends an `fcmToken`, that device token moves to the account signing in, so push notifications follow the current user of the device. Log-out removes the user's device tokens, and so does a password change or reset, in the same transaction as the change. An email change keeps them.
 
 ### Sockets
 
@@ -88,9 +89,11 @@ Password reset and email change share `src/modules/identity/verification`. The c
 **Requesting a code**
 
 - One request every 2 minutes and 5 per hour, for each user and purpose.
-- Password reset always gives the same answer, equally fast, whether or not the email is registered. A code is sent only to accounts that can sign in.
+- Password reset always gives the same answer whether or not the email is registered. A code is sent only to accounts that can sign in.
+- The four `/forget-password` routes take at least 500 ms for every outcome: registered or unknown address, blocked account, wrong code or token, invalid body, failure or success. A per-address `429` from the rate limiter answers at once, since it does not depend on the account. A request that takes longer logs a warning with the route and duration only.
+- `send-reset-code` and `resend-reset-code` store the request and its email before the answer.
 - Email change needs the current password, and the code goes to the new address to prove ownership.
-- The code is generated when the email is sent. If sending is retried, a new code replaces the old one. A request not sent within 10 minutes is dropped.
+- The code is generated when the email is sent. If sending is retried, a new code replaces the old one. A request not sent within 10 minutes is dropped. The address and account status are read after the code is issued, so the email goes to the current address and never to a blocked account.
 
 **The code**
 
@@ -101,6 +104,7 @@ Password reset and email change share `src/modules/identity/verification`. The c
 **The verification token**
 
 - A correct code returns a random 32-byte token, valid 10 minutes, usable once, and bound to the user and purpose. Only its hash is stored.
+- `reset-password` checks the token before hashing the new password, then spends it inside the transaction.
 - Spending the token deletes its row inside the same transaction as the change, so two concurrent uses cannot both succeed.
 - A new password-reset request replaces the pending code but keeps a token already verified, because anyone who knows an address can make that request. A new email-change request replaces both.
 - A password change, password reset or email change deletes every pending code and token of the user.
@@ -124,7 +128,7 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 - Over the limit, the API answers `429` with a `Retry-After` header in seconds, and the client stays blocked for the rest of the window.
 - Counters live in Redis and are shared by all instances. While Redis is down, each instance counts in its own memory.
 - The client address depends on `TRUST_PROXY`. See [Reverse proxy](deployment.md#reverse-proxy).
-- Incoming `notificationRead` socket messages have their own limit per connection, set by the `SOCKET_RATE_LIMIT_*` variables (20 per minute by default).
+- Every incoming socket event counts toward a limit per connection, set by the `SOCKET_RATE_LIMIT_*` variables (20 per minute by default). Events over it are dropped with a `socketError`.
 
 ## Input validation
 
@@ -135,11 +139,12 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 
 ## HTTP protection
 
-`src/app.setup.ts` enables `helmet` security headers and CORS with credentials for the origins in `ALLOWED_ORIGINS`.
+`src/app.setup.ts` enables `helmet` security headers and CORS with credentials for the origins in `ALLOWED_ORIGINS`. Socket.io uses the same list. The app refuses to start when the list contains `*`, and when it is unset outside `NODE_ENV=development` or `test`, so a server never falls back to the localhost defaults.
 
 ## Secrets and personal data
 
-- `JWT_SECRET` and `OTP_HMAC_SECRET` are required, at least 32 bytes each, and must differ. The app refuses to start otherwise. Generate each with `openssl rand -base64 32`.
+- `JWT_SECRET` and `OTP_HMAC_SECRET` are required, at least 32 bytes each, and must differ. The app refuses to start otherwise, and also when either one is an example value published in this repository. Generate each with `openssl rand -base64 32`.
+- `.env.example` and `compose.yaml` contain no usable password or secret. With `NODE_ENV=production` the seed refuses an admin password published as an example in this repository.
 - A failed environment check names the variable, never its value.
 - Logs carry ids only: no emails, IP addresses, user agents, tokens, codes or query strings. The `log` mail transport, which prints recipients, is refused in production.
 - Error responses hide internal messages and stack traces unless `NODE_ENV=development`.

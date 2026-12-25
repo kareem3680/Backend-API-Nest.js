@@ -19,7 +19,10 @@ The app checks its environment at startup (`src/config/env.validation.ts` and th
 | `SMTP_URL`                                     | `smtp://` or `smtps://`                                                     |
 | `LOG_LEVEL`                                    | `error`, `warn`, `info`, `http`, `verbose`, `debug` or `silly`              |
 | `TRUST_PROXY`                                  | A number, addresses or `false`; `true` is refused                           |
+| `ALLOWED_ORIGINS`                              | Origins separated by commas, no empty entry and no `*`                      |
 | Ports, `CACHE_TTL`, and other times and limits | Positive whole numbers                                                      |
+
+`ALLOWED_ORIGINS` is required unless `NODE_ENV` is `development` or `test`, which default to `http://localhost:3000`, `http://localhost:4200` and `http://localhost:5173`. An unset `NODE_ENV` needs it too.
 
 Set `NODE_ENV` in the process environment, not only in `.env`: the log format is chosen before `.env` is read.
 
@@ -31,10 +34,12 @@ Set `NODE_ENV` in the process environment, not only in `.env`: the log format is
 | `DB_SSL`                | Leave unset, or `true`                                                                          |
 | `DB_SSL_CA`             | The provider's CA certificate, when it is not publicly trusted                                  |
 | `SMTP_URL`, `MAIL_FROM` | Required. Use `smtps://user:password@host:465`, or `smtp://...:587`, where STARTTLS is required |
-| `ALLOWED_ORIGINS`       | Your frontend origins, separated by commas                                                      |
+| `ALLOWED_ORIGINS`       | Required. Your frontend origins, separated by commas                                            |
 | `TRUST_PROXY`           | Matches the proxies in front of the app                                                         |
 
 Run the app and PostgreSQL in UTC. The Docker image and `compose.yaml` do so by default.
+
+Every app instance must run with `TZ=UTC` for as long as the `users`, `companies` and `notifications` timestamps, `users.changed_password_at` included, are `timestamp` columns without a time zone, rather than `timestamptz`. The app's own time zone decides how those values are written and read back. Sign-ins are refused or accepted by comparing `changed_password_at` with the time in the token, so an instance in another zone would shift that check by its offset. Set `TZ=UTC` explicitly wherever the platform does not default to it.
 
 ### Database TLS
 
@@ -71,6 +76,7 @@ Then start the new version. More on both commands is in [database.md](database.m
 `compose.yaml` runs PostgreSQL 17, Redis 7, a one-time migration and the app at `http://127.0.0.1:8000`. It is for development and testing only.
 
 ```bash
+export LOCAL_POSTGRES_PASSWORD=$(openssl rand -hex 16)
 export LOCAL_JWT_SECRET=$(openssl rand -base64 32)
 export LOCAL_OTP_HMAC_SECRET=$(openssl rand -base64 32)
 docker compose up -d --build

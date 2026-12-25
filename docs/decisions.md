@@ -4,6 +4,11 @@ This file records the architecture decisions in effect, with their context, alte
 
 ## Tenancy and access
 
+### One database for all tenants
+
+- **Decision:** All companies share one PostgreSQL database and schema. Tenant data carries a `company_id`.
+- **Reason:** Business requirement.
+
 ### Tenant taken from the signed-in user
 
 - **Context:** All companies share one database, and tenant data carries a `company_id`.
@@ -13,6 +18,7 @@ This file records the architecture decisions in effect, with their context, alte
 ### Global admins
 
 - **Decision:** `admin` is a platform-wide role without a company. Only the `super-admin` manages admins.
+- **Reason:** Business requirement.
 - **Trade-offs:** Global roles must name the company when they create a `user` or notify a role.
 
 ### Permissions denied by default
@@ -35,6 +41,7 @@ This file records the architecture decisions in effect, with their context, alte
 ### Permanent company deletion
 
 - **Decision:** Deleting a company removes it with its users and notifications, in one transaction.
+- **Reason:** Business requirement.
 - **Trade-offs:** It cannot be undone. Deactivating is the reversible option.
 
 ## Sign-in and codes
@@ -108,6 +115,7 @@ This file records the architecture decisions in effect, with their context, alte
 ### Notification retention
 
 - **Decision:** Notifications are deleted after 90 days, read or unread, in batches of 1,000 to keep each statement short.
+- **Reason:** Business requirement.
 
 ## Data
 
@@ -156,7 +164,7 @@ This file records the architecture decisions in effect, with their context, alte
 
 ### Language from the request header
 
-- **Decision:** `Accept-Language` selects the language, which is not stored per user. The welcome email is in English.
+- **Decision:** `Accept-Language` selects the language, which is not stored per user. Sockets may also send `auth.locale` in the handshake. The welcome email uses the language of the request that created the user.
 - **Trade-offs:** The client sends the header on every request.
 
 ## Related files

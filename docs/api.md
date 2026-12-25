@@ -48,7 +48,7 @@ Send the access token as `Authorization: Bearer <accessToken>`.
 
 Messages are in English (`en`, the default) or Arabic (`ar`), chosen by the `Accept-Language` header. Regional tags match their language (`ar-EG` gets `ar`), q-values are honoured, and any other language gets English. Responses carry `Content-Language` and `Vary: Accept-Language`.
 
-Socket.io messages are in English.
+Socket.io messages use the same languages. The language comes from the handshake's `auth.locale`, then its `Accept-Language` header, then English. A missing, unsupported or non-string value moves on to the next source.
 
 ## List queries
 
@@ -85,11 +85,15 @@ Lists return a page of records:
 | Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default                         |
 | Fields     | `?fields=name,phone`                               | `id` is always included                                               |
 | Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message |
-| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date                                                  |
+| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date. ISO 8601 dates; `from` not after `to`           |
 | Filter     | `?active=true`                                     | Exact match on a field                                                |
-| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`                                  |
+| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`, `in`, `nin`                     |
+| Lists      | `?filters[role][in]=user,admin`                    | `in` and `nin` take 1 to 50 values separated by commas                |
 
 - Field names can be camelCase or snake_case. Unknown and secret fields answer `400`.
+- Each value must match its field: a UUID, one of the allowed values, `true` or `false`, a whole number in range, a number or a date. Anything else answers `400`.
+- An invalid `from` or `to`, or a `from` after `to`, answers `400`.
+- An unknown operator answers `400` with the supported ones. So does an operator sent twice for the same field, and an `in` or `nin` list that is empty, has an empty item or holds more than 50 values.
 - `GET /companies`, `GET /companies/{id}/users` and `GET /admin-dashboard` support everything above. A `limit` above 100 returns 100 records.
 - `GET /notifications` supports pages, sorting, fields, search and date range, plus `status`, `module` and `importance`. Other keys, and a `limit` above 100, answer `400`.
 
@@ -271,7 +275,7 @@ The response adds these fields to the ones sent:
 
 `PATCH /companies/{companyId}` accepts any of these fields, plus `companyImage`.
 
-`PATCH /companies/deactivate/{companyId}` sets `active` to `false` and `legalState` to `suspended`. `activate` sets them to `true` and `active`. Repeating either answers `400`. The effect on users is in [Suspended companies](security.md#suspended-companies-and-deactivated-users).
+`PATCH /companies/deactivate/{companyId}` sets `active` to `false`, and `activate` sets it to `true`. Neither changes `legalState`. Repeating either answers `400`. The effect on users is in [Suspended companies](security.md#suspended-companies-and-deactivated-users).
 
 `DELETE /companies/{companyId}` permanently deletes the company with its users and notifications.
 
@@ -427,16 +431,31 @@ const socket = io('http://localhost:8000', {
 
 An `Authorization: Bearer` header works too. Without `transports: ['websocket']`, a load balancer needs sticky sessions.
 
-| Event               | Direction        | Payload                                                             |
-| ------------------- | ---------------- | ------------------------------------------------------------------- |
-| `newNotification`   | Server to client | The notification, as in the response above                          |
-| `notificationRead`  | Server to client | `{ "notificationId" }`, after it is marked as read through the API  |
-| `notificationsRead` | Server to client | `{ "all": true }`, after all are marked as read through the API     |
-| `ping`              | Client to server | None. The server replies with `pong`                                |
-| `pong`              | Server to client | `{ "message": "pong", "timestamp": 1798132512603 }`                 |
-| `exception`         | Server to client | `{ "status": "error", "message" }` when a client message is refused |
+| Event               | Direction        | Payload                                                               |
+| ------------------- | ---------------- | --------------------------------------------------------------------- |
+| `newNotification`   | Server to client | The notification, as in the response above                            |
+| `notificationRead`  | Server to client | `{ "notificationId" }`, after it is marked as read through the API    |
+| `notificationsRead` | Server to client | `{ "all": true }`, after all are marked as read through the API       |
+| `ping`              | Client to server | None. The server replies with `pong`                                  |
+| `pong`              | Server to client | `{ "message": "pong", "timestamp": 1798132512603 }`                   |
+| `exception`         | Server to client | `{ "status": "error", "code", "message", "statusCode", "timestamp" }` |
+| `socketError`       | Server to client | `{ "code", "message", "statusCode", "timestamp" }`                    |
 
-Reconnect with a fresh access token once the current one expires. A connection without a valid token fails with `connect_error`.
+Errors carry a `code` that is the same in every language, and a `message` translated as described in [Languages](#languages). The text of an internal error is never sent.
+
+| `code`                | Status | Sent                                                                           |
+| --------------------- | ------ | ------------------------------------------------------------------------------ |
+| `AUTH_REQUIRED`       | 401    | `connect_error`: the handshake has no token                                    |
+| `AUTH_FAILED`         | 401    | `connect_error`, `exception` or `socketError`: the token or session is refused |
+| `FORBIDDEN`           | 403    | `exception`: the message is not allowed                                        |
+| `RATE_LIMIT_EXCEEDED` | 429    | `socketError`: the socket rate limit is reached and the message is dropped     |
+| `INTERNAL_ERROR`      | 500    | `connect_error` or `exception`: the server failed                              |
+
+- A refused connection gets `connect_error` with the `message`, and `{ "code", "statusCode" }` in `data`.
+- For a deactivated account, a suspended company or a changed password, `AUTH_FAILED` carries that reason as its `message`.
+- Every client event counts toward the socket rate limit (`SOCKET_RATE_LIMIT_*`, 20 per minute per connection by default).
+
+Reconnect with a fresh access token once the current one expires.
 
 ## Related files
 
