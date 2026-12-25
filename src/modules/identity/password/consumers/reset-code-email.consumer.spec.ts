@@ -54,6 +54,46 @@ describe('ResetCodeEmailConsumer', () => {
     });
   });
 
+  it('issues the code before it reads the address and account state', async () => {
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
+
+    expect(verification.issueCode.mock.invocationCallOrder[0]).toBeLessThan(
+      userRepository.findOne.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('mails the address current after the code was issued, when the email changed in between', async () => {
+    // The email change commits while the code is being issued: the read that follows sees it.
+    verification.issueCode.mockImplementationOnce(() => {
+      userRepository.findOne.mockResolvedValue({
+        id: 'u1',
+        name: 'Ann',
+        email: 'new@example.com',
+        active: true,
+        companyId: null,
+      });
+      return Promise.resolve({ code: '424242', newEmail: null });
+    });
+
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
+
+    expect(emailSender.send).toHaveBeenCalledTimes(1);
+    expect(emailSender.send).toHaveBeenCalledWith(
+      'reset-code',
+      ResetCodeMail,
+      expect.objectContaining({ to: 'new@example.com' }),
+    );
+  });
+
+  it('reads nothing and sends nothing when an email change removed the request first', async () => {
+    verification.issueCode.mockResolvedValue(null);
+
+    await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
+
+    expect(userRepository.findOne).not.toHaveBeenCalled();
+    expect(emailSender.send).not.toHaveBeenCalled();
+  });
+
   it('issues a new code on every delivery attempt', async () => {
     await consumer.send({ userId: 'u1', resent: true }, contextAt(Date.now()));
     await consumer.send({ userId: 'u1', resent: true }, contextAt(Date.now()));
@@ -112,7 +152,8 @@ describe('ResetCodeEmailConsumer', () => {
 
     await consumer.send({ userId: 'u1', resent: false }, contextAt(Date.now()));
 
-    expect(verification.issueCode).not.toHaveBeenCalled();
+    // The code was issued before the account was read, but it never leaves the server, and a
+    // blocked or deleted account can neither verify nor reset.
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 
@@ -124,7 +165,8 @@ describe('ResetCodeEmailConsumer', () => {
       contextAt(Date.now()),
     );
 
-    expect(verification.issueCode).not.toHaveBeenCalled();
+    // The code was issued before the account was read, but it never leaves the server, and a
+    // blocked or deleted account can neither verify nor reset.
     expect(emailSender.send).not.toHaveBeenCalled();
   });
 });

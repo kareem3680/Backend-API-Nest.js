@@ -58,6 +58,16 @@ export class ResetCodeEmailConsumer {
       return;
     }
 
+    // The code first, then the address: an email change commits its own invalidation, so it
+    // either lands before this read (the new address is read) or deletes the code issued here.
+    const issued = await this.verification.issueCode(userId, 'password-reset');
+    if (!issued) {
+      this.logger.warn('Reset code request dropped: request invalidated', {
+        userId,
+      });
+      return;
+    }
+
     const user = await this.userRepository.findOne({
       where: { id: userId },
       select: {
@@ -76,14 +86,6 @@ export class ResetCodeEmailConsumer {
     // The account may have been deactivated, or its company suspended, since the request.
     if (getSessionError(user)) {
       this.logger.warn('Reset code request dropped: account cannot sign in', {
-        userId,
-      });
-      return;
-    }
-
-    const issued = await this.verification.issueCode(userId, 'password-reset');
-    if (!issued) {
-      this.logger.warn('Reset code request dropped: request invalidated', {
         userId,
       });
       return;

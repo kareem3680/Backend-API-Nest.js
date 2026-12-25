@@ -1,4 +1,12 @@
-import { Controller, Post, Put, Body, Patch, Req } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Put,
+  Body,
+  Patch,
+  Req,
+  UseInterceptors,
+} from '@nestjs/common';
 import { CurrentLocale, t } from '@nestjs/i18n';
 import { Throttle } from '@nestjs/throttler';
 import { PasswordService } from './password.service.js';
@@ -9,9 +17,11 @@ import { UpdatePasswordDto } from './dto/update-password.dto.js';
 import { Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { Request } from '../../../common/interfaces/request.interface.js';
+import { MinimumDurationInterceptor } from './minimum-duration.interceptor.js';
 
 @Controller('forget-password')
 @Throttle({ default: { limit: 5, ttl: 60000 } })
+@UseInterceptors(MinimumDurationInterceptor)
 export class PasswordController {
   constructor(private passwordService: PasswordService) {}
 

@@ -14,10 +14,12 @@ import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
 import {
+  PASSWORD_VERSION_CLAIM,
   SESSION_ERRORS,
   SIGNED_IN_AT_CLAIM,
-  getSessionError,
+  getTokenSessionError,
   isCompanySuspended,
+  passwordVersionOf,
 } from './session-validation.js';
 
 export interface IssuedTokens {
@@ -92,7 +94,8 @@ export class AuthService {
       throw new UnauthorizedException(t('errors.auth.userNotFound'));
     }
 
-    const tokens = await this.issueTokens(user);
+    // The user whose password was verified: a re-read could already hold a newer password.
+    const tokens = await this.issueTokens(validatedUser);
 
     this.logger.info('User logged in successfully', {
       userId: user.id,
@@ -113,8 +116,11 @@ export class AuthService {
   async refreshToken(token: string): Promise<IssuedTokens> {
     return this.tokenService.refresh(token, {
       claims: async (claims, userId) => {
-        const sessionError = getSessionError(
+        // The family keeps its sign-in time and password version, so a sign-in older than a
+        // password change is refused here too, not only through the change's revocation.
+        const sessionError = getTokenSessionError(
           await this.usersRepository.findWithCompany(userId),
+          { ...claims, iat: undefined },
         );
         if (sessionError) {
           throw new AuthenticationError(sessionError);
@@ -149,10 +155,14 @@ export class AuthService {
     }
   }
 
+  /** `user.changedPasswordAt` must be the password version this sign-in verified. */
   issueTokens(user: User): Promise<IssuedTokens> {
     return this.tokenService.issue(user.id, {
       method: 'password',
-      claims: { [SIGNED_IN_AT_CLAIM]: Date.now() },
+      claims: {
+        [SIGNED_IN_AT_CLAIM]: Date.now(),
+        [PASSWORD_VERSION_CLAIM]: passwordVersionOf(user),
+      },
     });
   }
 

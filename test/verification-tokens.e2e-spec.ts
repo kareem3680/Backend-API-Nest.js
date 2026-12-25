@@ -1,13 +1,17 @@
 import request from 'supertest';
+import { io } from 'socket.io-client';
+import { PasswordHasher } from '@nestjs/authentication';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { VerificationCode } from '../src/modules/identity/entities/verification-code.entity.js';
 import { CacheService } from '../src/shared/cache/cache.service.js';
+import { VerificationService } from '../src/modules/identity/verification/verification.service.js';
 import {
   createCompany,
   createE2eApp,
   createUser,
   E2eContext,
+  fcmTokensOf,
   resetRateLimits,
   superAdminFor,
   tokensFor,
@@ -531,8 +535,9 @@ describe('Verification tokens (e2e)', () => {
   describe('sessions', () => {
     const logIn = (email: string, password = 'Passw0rd') =>
       http().post(api('/auth/log-in')).send({ email, password });
-    const session = async (email: string) =>
-      ((await logIn(email).expect(201)).body as { data: Tokens }).data;
+    const session = async (email: string, password?: string) =>
+      ((await logIn(email, password).expect(201)).body as { data: Tokens })
+        .data;
     const refresh = (refreshToken: string) =>
       http().post(api('/auth/refresh')).send({ refreshToken });
     const me = (accessToken: string) =>
@@ -567,6 +572,312 @@ describe('Verification tokens (e2e)', () => {
       await refresh(before.refreshToken).expect(201);
       await logIn(target).expect(201);
       await logIn(user.email!).expect(401);
+    });
+
+    it('refuses access, refresh and socket for a sign-in a millisecond older than the password change', async () => {
+      const { user } = await account('same-second');
+      const before = await session(user.email!);
+      const claims = JSON.parse(
+        Buffer.from(before.accessToken.split('.')[1], 'base64url').toString(),
+      ) as { signed_in_at_ms: number };
+      // Written directly, so nothing is revoked: only the sign-in time can refuse these tokens.
+      await ctx.dataSource.getRepository(User).update(user.id, {
+        changedPasswordAt: new Date(claims.signed_in_at_ms + 1),
+      });
+
+      await me(before.accessToken).expect(401);
+      await refresh(before.refreshToken).expect(401);
+      const socket = io(ctx.url.replace('[::1]', '127.0.0.1'), {
+        auth: { token: before.accessToken },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+      const error = await new Promise<Error & { data?: unknown }>((resolve) =>
+        socket.on('connect_error', resolve),
+      );
+      socket.close();
+      expect(error.data).toEqual({ code: 'AUTH_FAILED', statusCode: 401 });
+
+      // A sign-in at or after the change works on all three.
+      const after = await session(user.email!);
+      await me(after.accessToken).expect(200);
+      await refresh(after.refreshToken).expect(201);
+    });
+
+    it.each(['change', 'reset'] as const)(
+      'gives no working session to a log-in that checked the old password during a password %s',
+      async (kind) => {
+        const { user, auth } = await account(`race-${kind}`);
+        const verificationToken =
+          kind === 'reset' ? await resetToken(user) : undefined;
+        const hasher = ctx.app.get(PasswordHasher, { strict: false });
+        const verify = hasher.verify.bind(hasher);
+        let checked!: () => void;
+        const oldPasswordChecked = new Promise<void>((r) => (checked = r));
+        let release!: () => void;
+        const released = new Promise<void>((r) => (release = r));
+        // Holds the log-in right after it verified the old password, before it issues tokens.
+        const spy = vi
+          .spyOn(hasher, 'verify')
+          .mockImplementationOnce(async (password, hash) => {
+            const valid = await verify(password, hash);
+            checked();
+            await released;
+            return valid;
+          });
+
+        try {
+          const raced = logIn(user.email!).then((res) => res);
+          await oldPasswordChecked;
+          if (kind === 'change') {
+            await http()
+              .patch(api('/update-password'))
+              .set(auth)
+              .send({
+                currentPassword: 'Passw0rd',
+                newPassword: 'Changed-Passw0rd',
+                newPasswordConfirm: 'Changed-Passw0rd',
+              })
+              .expect(200);
+          } else {
+            await resetPassword(user, verificationToken!).expect(200);
+          }
+          release();
+          const res = await raced;
+
+          expect(res.status).toBe(201);
+          const late = (res.body as { data: Tokens }).data;
+          await me(late.accessToken).expect(401);
+          await refresh(late.refreshToken).expect(401);
+          const socket = io(ctx.url.replace('[::1]', '127.0.0.1'), {
+            auth: { token: late.accessToken },
+            transports: ['websocket'],
+            reconnection: false,
+            forceNew: true,
+          });
+          const error = await new Promise<Error & { data?: unknown }>(
+            (resolve) => socket.on('connect_error', resolve),
+          );
+          socket.close();
+          expect(error.data).toEqual({ code: 'AUTH_FAILED', statusCode: 401 });
+        } finally {
+          release();
+          spy.mockRestore();
+        }
+
+        await logIn(user.email!).expect(401);
+        const after = await session(user.email!, 'Changed-Passw0rd');
+        await me(after.accessToken).expect(200);
+        await refresh(after.refreshToken).expect(201);
+      },
+    );
+  });
+
+  describe('push devices', () => {
+    const logInWithDevice = (
+      email: string,
+      fcmToken: string,
+      password = 'Passw0rd',
+    ) =>
+      http()
+        .post(api('/auth/log-in'))
+        .send({ email, password, fcmToken })
+        .expect(201);
+
+    it('a password change removes every device of the user, and a new log-in registers again', async () => {
+      const { user } = await account('devices-change');
+      await logInWithDevice(user.email!, `phone-${user.id}`);
+      const { accessToken } = (
+        (await logInWithDevice(user.email!, `tablet-${user.id}`)).body as {
+          data: Tokens;
+        }
+      ).data;
+      const other = await account('devices-other');
+      await logInWithDevice(other.user.email!, `phone-${other.user.id}`);
+
+      await http()
+        .patch(api('/update-password'))
+        .set(bearer(accessToken))
+        .send({
+          currentPassword: 'Passw0rd',
+          newPassword: 'Changed-Passw0rd',
+          newPasswordConfirm: 'Changed-Passw0rd',
+        })
+        .expect(200);
+
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([]);
+      expect(await fcmTokensOf(ctx, other.user.id)).toEqual([
+        `phone-${other.user.id}`,
+      ]);
+      await logInWithDevice(
+        user.email!,
+        `phone-${user.id}`,
+        'Changed-Passw0rd',
+      );
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([`phone-${user.id}`]);
+    });
+
+    it('a password reset removes every device of the user', async () => {
+      const { user } = await account('devices-reset');
+      await logInWithDevice(user.email!, `phone-${user.id}`);
+
+      await resetPassword(user, await resetToken(user)).expect(200);
+
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([]);
+    });
+
+    it('keeps the devices when the reset transaction rolls back', async () => {
+      const { user } = await account('devices-rollback');
+      await logInWithDevice(user.email!, `phone-${user.id}`);
+      const token = await resetToken(user);
+      const verification = ctx.app.get(VerificationService);
+      const failure = vi
+        .spyOn(verification, 'invalidateAll')
+        .mockRejectedValueOnce(new Error('simulated failure'));
+
+      await resetPassword(user, token).expect(500);
+      failure.mockRestore();
+
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([`phone-${user.id}`]);
+      await logIn(user.email!).expect(201);
+      // The token was not spent either, so the reset can be retried.
+      await resetPassword(user, token).expect(200);
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([]);
+    });
+
+    it('an email change keeps the devices', async () => {
+      const { user } = await account('devices-email');
+      const { accessToken } = (
+        (await logInWithDevice(user.email!, `phone-${user.id}`)).body as {
+          data: Tokens;
+        }
+      ).data;
+      const auth = bearer(accessToken);
+      const target = newAddress('devices-email');
+
+      await changeEmail(auth, await emailToken(auth, target)).expect(200);
+
+      expect(await fcmTokensOf(ctx, user.id)).toEqual([`phone-${user.id}`]);
+    });
+
+    const logIn = (email: string) =>
+      http().post(api('/auth/log-in')).send({ email, password: 'Passw0rd' });
+  });
+
+  describe('public reset route timing', () => {
+    const MIN_MS = 500;
+    const timed = async (
+      send: () => request.Test,
+      status: number,
+    ): Promise<number> => {
+      const started = performance.now();
+      await send().expect(status);
+      return performance.now() - started;
+    };
+    const reset = (email: string, verificationToken: string) =>
+      http().put(api('/forget-password/reset-password')).send({
+        email,
+        verificationToken,
+        newPassword: 'Changed-Passw0rd',
+        confirmNewPassword: 'Changed-Passw0rd',
+      });
+
+    it.each([
+      ['a known address', true],
+      ['an unknown address', false],
+    ])('answers every route for %s after at least 500 ms', async (_, known) => {
+      const email = known
+        ? (await account('timing')).user.email!
+        : `nobody-${++seq}@user.test`;
+      const wrongToken = 'x'.repeat(43);
+
+      const durations = [
+        await timed(
+          () =>
+            http()
+              .post(api('/forget-password/send-reset-code'))
+              .send({ email }),
+          201,
+        ),
+        await timed(
+          () =>
+            http()
+              .post(api('/forget-password/resend-reset-code'))
+              .send({ email }),
+          201,
+        ),
+        await timed(
+          () =>
+            http()
+              .post(api('/forget-password/verify-reset-code'))
+              .send({ email, resetCode: '000000' }),
+          401,
+        ),
+        await timed(() => reset(email, wrongToken), 400),
+      ];
+
+      for (const duration of durations) {
+        expect(duration).toBeGreaterThanOrEqual(MIN_MS);
+      }
+    });
+
+    it('answers a successful verification and reset after at least 500 ms', async () => {
+      const { user } = await account('timing-ok');
+      await http()
+        .post(api('/forget-password/send-reset-code'))
+        .send({ email: user.email })
+        .expect(201);
+      const mail = await waitFor(() =>
+        Promise.resolve(
+          ctx.mailbox.find({ to: user.email!, template: 'reset-code' }),
+        ),
+      );
+
+      const started = performance.now();
+      const res = await http()
+        .post(api('/forget-password/verify-reset-code'))
+        .send({ email: user.email, resetCode: codeIn(mail.text!) })
+        .expect(201);
+      const verified = performance.now() - started;
+      const { verificationToken } = res.body as { verificationToken: string };
+      const resetDone = await timed(
+        () => reset(user.email!, verificationToken),
+        200,
+      );
+
+      expect(verified).toBeGreaterThanOrEqual(MIN_MS);
+      expect(resetDone).toBeGreaterThanOrEqual(MIN_MS);
+    });
+
+    it('answers invalid bodies after at least 500 ms too', async () => {
+      const durations = [
+        await timed(
+          () =>
+            http()
+              .post(api('/forget-password/send-reset-code'))
+              .send({ email: 'not-an-email' }),
+          400,
+        ),
+        await timed(
+          () =>
+            http()
+              .post(api('/forget-password/verify-reset-code'))
+              .send({ email: 'a@user.test', resetCode: 'abc' }),
+          400,
+        ),
+        await timed(
+          () =>
+            http()
+              .put(api('/forget-password/reset-password'))
+              .send({ email: 'a@user.test' }),
+          400,
+        ),
+      ];
+
+      for (const duration of durations) {
+        expect(duration).toBeGreaterThanOrEqual(MIN_MS);
+      }
     });
   });
 

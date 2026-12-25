@@ -7,7 +7,7 @@ import {
 } from '@nestjs/authentication';
 import { User } from '../../entities/user.entity.js';
 import { UsersRepository } from '../../users/repository/users.repository.js';
-import { getSessionError, SIGNED_IN_AT_CLAIM } from '../session-validation.js';
+import { getTokenSessionError } from '../session-validation.js';
 
 /** Verifies the bearer token and loads the current user, on HTTP requests and socket handshakes alike. */
 @Injectable()
@@ -26,12 +26,7 @@ export class JwtAuth extends JwtBearerProvider<User> {
     }
 
     const user = await this.usersRepository.findWithCompany(claims.sub);
-    const signedInAt = claims[SIGNED_IN_AT_CLAIM];
-    const sessionError = getSessionError(
-      user,
-      claims.iat,
-      typeof signedInAt === 'number' ? signedInAt : undefined,
-    );
+    const sessionError = getTokenSessionError(user, claims);
     if (sessionError) {
       throw new AuthenticationError(sessionError);
     }

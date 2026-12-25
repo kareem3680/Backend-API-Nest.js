@@ -2,6 +2,7 @@ import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PasswordService } from './password.service.js';
+import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -16,12 +17,14 @@ describe('PasswordService reset flow', () => {
   let verification: Record<
     | 'request'
     | 'hasPendingRequest'
+    | 'hasValidToken'
     | 'verifyCode'
     | 'consumeToken'
     | 'invalidateAll',
     ReturnType<typeof vi.fn>
   >;
-  let manager: Record<'update' | 'save', ReturnType<typeof vi.fn>>;
+  let manager: Record<'update' | 'save' | 'delete', ReturnType<typeof vi.fn>>;
+  let hasher: PasswordHasher;
   let authService: Record<
     'reissueTokens' | 'verifyPassword',
     ReturnType<typeof vi.fn>
@@ -46,6 +49,7 @@ describe('PasswordService reset flow', () => {
     verification = {
       request: vi.fn().mockResolvedValue(true),
       hasPendingRequest: vi.fn().mockResolvedValue(true),
+      hasValidToken: vi.fn().mockResolvedValue(true),
       verifyCode: vi.fn().mockResolvedValue(TOKEN),
       consumeToken: vi.fn().mockResolvedValue({ newEmail: null }),
       invalidateAll: vi.fn(),
@@ -59,6 +63,7 @@ describe('PasswordService reset flow', () => {
         },
       ),
       save: vi.fn(),
+      delete: vi.fn(),
     };
     const userRepository = {
       manager: {
@@ -85,7 +90,7 @@ describe('PasswordService reset flow', () => {
       verification as unknown as VerificationService,
       { disconnectUser: vi.fn() } as unknown as SocketGateway,
       authService as unknown as AuthService,
-      new PasswordHasher({ logN: 10 }),
+      (hasher = new PasswordHasher({ logN: 10 })),
     );
   });
 
@@ -170,6 +175,9 @@ describe('PasswordService reset flow', () => {
       TOKEN,
     );
     expect(verification.invalidateAll).toHaveBeenCalledWith(manager, user.id);
+    expect(manager.delete).toHaveBeenCalledWith(UserFcmToken, {
+      userId: user.id,
+    });
     expect(user.changedPasswordAt).toBeInstanceOf(Date);
     expect(user.password).toMatch(/^\$scrypt\$/);
     expect(authService.reissueTokens).toHaveBeenCalledWith(user);
@@ -184,6 +192,25 @@ describe('PasswordService reset flow', () => {
     ).rejects.toThrow(BadRequestException);
     expect(user.changedPasswordAt).toBeUndefined();
     expect(verification.invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it('checks the token before hashing the password, and spends nothing for a wrong one', async () => {
+    const user = addUser('a@example.com');
+    verification.hasValidToken.mockResolvedValue(false);
+    const hash = vi.spyOn(hasher, 'hash');
+
+    await expect(
+      service.resetPassword('a@example.com', TOKEN, 'newPass1', 'newPass1'),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(verification.hasValidToken).toHaveBeenCalledWith(
+      user.id,
+      'password-reset',
+      TOKEN,
+    );
+    expect(hash).not.toHaveBeenCalled();
+    expect(verification.consumeToken).not.toHaveBeenCalled();
+    expect(manager.delete).not.toHaveBeenCalled();
   });
 
   it('refuses mismatched passwords before spending the token', async () => {
@@ -202,6 +229,9 @@ describe('PasswordService reset flow', () => {
 
     expect(manager.save).toHaveBeenCalledWith(user);
     expect(verification.invalidateAll).toHaveBeenCalledWith(manager, user.id);
+    expect(manager.delete).toHaveBeenCalledWith(UserFcmToken, {
+      userId: user.id,
+    });
   });
 
   describe.each([

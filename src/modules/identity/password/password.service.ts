@@ -7,8 +7,9 @@ import {
 import { t } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities/user.entity.js';
+import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { AuthService, IssuedTokens } from '../auth/auth.service.js';
 import { getSessionError } from '../auth/session-validation.js';
 import { VerificationService } from '../verification/verification.service.js';
@@ -81,7 +82,20 @@ export class PasswordService {
       throw new BadRequestException(t('errors.password.notVerified'));
     }
 
+    // A cheap read first, so a wrong token costs no password hash; the token is still spent
+    // atomically in the transaction below.
+    if (
+      !(await this.verification.hasValidToken(
+        user.id,
+        PURPOSE,
+        verificationToken,
+      ))
+    ) {
+      throw new BadRequestException(t('errors.password.notVerified'));
+    }
+
     const password = await this.passwordHasher.hash(newPassword);
+    const changedPasswordAt = new Date();
     await this.userRepository.manager.transaction(async (manager) => {
       const consumed = await this.verification.consumeToken(
         manager,
@@ -95,10 +109,12 @@ export class PasswordService {
       await manager.update(
         User,
         { id: user.id },
-        { password, changedPasswordAt: new Date() },
+        { password, changedPasswordAt },
       );
-      await this.verification.invalidateAll(manager, user.id);
+      await this.endPasswordSessions(manager, user.id);
     });
+    // The new tokens carry the version just written.
+    user.changedPasswordAt = changedPasswordAt;
 
     const tokens = await this.authService.reissueTokens(user);
     this.socketGateway.disconnectUser(user.id);
@@ -152,7 +168,7 @@ export class PasswordService {
     user.changedPasswordAt = new Date();
     await this.userRepository.manager.transaction(async (manager) => {
       await manager.save(user);
-      await this.verification.invalidateAll(manager, user.id);
+      await this.endPasswordSessions(manager, user.id);
     });
 
     const tokens = await this.authService.reissueTokens(user);
@@ -172,7 +188,17 @@ export class PasswordService {
     };
   }
 
-  // The email goes out from the outbox, so known and unknown addresses answer equally fast.
+  // Run in the password change's transaction: pending codes and tokens go, and so do the push
+  // devices, which would otherwise keep receiving the account's notifications.
+  private async endPasswordSessions(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<void> {
+    await manager.delete(UserFcmToken, { userId });
+    await this.verification.invalidateAll(manager, userId);
+  }
+
+  // The email goes out from the outbox, so the request itself does no slow work.
   private async requestResetCode(
     user: User,
     resent: boolean,

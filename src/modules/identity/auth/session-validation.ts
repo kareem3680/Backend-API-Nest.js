@@ -23,18 +23,30 @@ export const SESSION_ERROR_KEYS: Record<string, I18nKey> = {
  */
 export const SIGNED_IN_AT_CLAIM = 'signed_in_at_ms';
 
+/**
+ * The password version a sign-in verified: `changedPasswordAt` read in the same row as the hash
+ * that was checked. A log-in that checked the old password while it was being changed carries
+ * the old version, so its tokens are refused whatever their sign-in time.
+ */
+export const PASSWORD_VERSION_CLAIM = 'password_version';
+
+export const passwordVersionOf = (user: User): number =>
+  user.changedPasswordAt?.getTime() ?? 0;
+
 /** Expects the company relation to be loaded; a missing relation counts as suspended. */
 export const isCompanySuspended = (user: User): boolean =>
   user.companyId !== null && user.company?.active !== true;
 
 /**
  * Why a session for this user must be refused, or null. `issuedAt` is the token's `iat` in
- * seconds; `signedInAtMs` its sign-in time, which tokens issued before the claim existed lack.
+ * seconds; `signedInAtMs` its sign-in time and `passwordVersion` the password version it
+ * verified, which tokens issued before those claims existed lack.
  */
 export const getSessionError = (
   user: User | null,
   issuedAt?: number,
   signedInAtMs?: number,
+  passwordVersion?: number,
 ): string | null => {
   if (!user) {
     return SESSION_ERRORS.USER_NOT_FOUND;
@@ -46,6 +58,13 @@ export const getSessionError = (
 
   if (isCompanySuspended(user)) {
     return SESSION_ERRORS.COMPANY_SUSPENDED;
+  }
+
+  if (
+    passwordVersion !== undefined &&
+    passwordVersion !== passwordVersionOf(user)
+  ) {
+    return SESSION_ERRORS.PASSWORD_CHANGED;
   }
 
   if (user.changedPasswordAt) {
@@ -61,3 +80,18 @@ export const getSessionError = (
 
   return null;
 };
+
+const numberClaim = (value: unknown): number | undefined =>
+  typeof value === 'number' ? value : undefined;
+
+/** `getSessionError` for a token's claims: access tokens, socket handshakes and refreshes. */
+export const getTokenSessionError = (
+  user: User | null,
+  claims: Record<string, unknown>,
+): string | null =>
+  getSessionError(
+    user,
+    numberClaim(claims.iat),
+    numberClaim(claims[SIGNED_IN_AT_CLAIM]),
+    numberClaim(claims[PASSWORD_VERSION_CLAIM]),
+  );

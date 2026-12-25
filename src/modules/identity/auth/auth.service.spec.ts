@@ -6,7 +6,10 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import { AuthService } from './auth.service.js';
-import { SESSION_ERRORS } from './session-validation.js';
+import {
+  PASSWORD_VERSION_CLAIM,
+  SESSION_ERRORS,
+} from './session-validation.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
@@ -179,6 +182,52 @@ describe('AuthService tokens', () => {
     await expect(
       service.refreshToken(tokens.refreshToken),
     ).resolves.toMatchObject({ refreshToken: expect.any(String) as string });
+  });
+
+  it('refuses to refresh a sign-in made a millisecond before a password change, without revocation', async () => {
+    const now = new Date('2026-12-24T10:00:00.400Z');
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+    try {
+      const tokens = await service.issueTokens(user);
+      user.changedPasswordAt = new Date(now.getTime() + 1);
+
+      await expect(service.refreshToken(tokens.refreshToken)).rejects.toThrow(
+        SESSION_ERRORS.PASSWORD_CHANGED,
+      );
+
+      // A sign-in at the moment of the change, having verified the new password, refreshes.
+      user.changedPasswordAt = now;
+      const signedInAtChange = await service.issueTokens(user);
+      await expect(
+        service.refreshToken(signedInAtChange.refreshToken),
+      ).resolves.toMatchObject({ refreshToken: expect.any(String) as string });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('signs a log-in with the password version it verified, not a newer one read afterwards', async () => {
+    const verifiedAt = new Date('2026-12-24T09:00:00.000Z');
+    user.password = await hasher.hash('Secret123');
+    user.changedPasswordAt = verifiedAt;
+    const changedMeanwhile = Object.assign(new User(), user, {
+      changedPasswordAt: new Date('2026-12-24T10:00:00.000Z'),
+    });
+    usersRepository.findOne.mockResolvedValueOnce(changedMeanwhile);
+
+    const { accessToken, refreshToken } = await service.login({
+      email: 'a@example.com',
+      password: 'Secret123',
+    });
+
+    const claims = JSON.parse(
+      Buffer.from(accessToken.split('.')[1], 'base64url').toString(),
+    ) as Record<string, unknown>;
+    expect(claims[PASSWORD_VERSION_CLAIM]).toBe(verifiedAt.getTime());
+    user.changedPasswordAt = changedMeanwhile.changedPasswordAt;
+    await expect(service.refreshToken(refreshToken)).rejects.toThrow(
+      SESSION_ERRORS.PASSWORD_CHANGED,
+    );
   });
 
   it('refuses to refresh for a member of a suspended company', async () => {

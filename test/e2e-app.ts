@@ -146,7 +146,11 @@ export async function tokensFor(
   ctx: E2eContext,
   user: User,
 ): Promise<{ accessToken: string; refreshToken: string }> {
-  return ctx.app.get(AuthService).issueTokens(user);
+  // Signed for the stored row, as the app does: tokens carry the current password version.
+  const current = await ctx.dataSource
+    .getRepository(User)
+    .findOneByOrFail({ id: user.id });
+  return ctx.app.get(AuthService).issueTokens(current);
 }
 
 export const waitFor = async <T>(

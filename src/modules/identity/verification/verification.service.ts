@@ -253,6 +253,20 @@ export class VerificationService {
     return token;
   }
 
+  /** Whether the token would be accepted now, without spending it. */
+  async hasValidToken(
+    userId: string,
+    purpose: VerificationPurpose,
+    token: string,
+  ): Promise<boolean> {
+    return this.codes.existsBy({
+      userId,
+      purpose,
+      tokenHash: tokenHash(purpose, token),
+      tokenExpiresAt: MoreThan(new Date()),
+    });
+  }
+
   /**
    * Spends the token inside the change's transaction; null when it is wrong, used or expired.
    * The delete is the check, so two concurrent changes cannot both use one token.

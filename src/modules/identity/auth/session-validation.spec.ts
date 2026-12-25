@@ -1,4 +1,10 @@
-import { getSessionError, SESSION_ERRORS } from './session-validation.js';
+import {
+  getSessionError,
+  getTokenSessionError,
+  PASSWORD_VERSION_CLAIM,
+  SESSION_ERRORS,
+  SIGNED_IN_AT_CLAIM,
+} from './session-validation.js';
 import { User } from '../entities/user.entity.js';
 import { Company } from '../entities/company.entity.js';
 
@@ -96,5 +102,58 @@ describe('getSessionError', () => {
     });
 
     expect(getSessionError(user, now())).toBeNull();
+  });
+
+  it('refuses a sign-in that verified an older password version, even when it is newer than the change', () => {
+    const changedAt = new Date();
+    const user = buildUser({ changedPasswordAt: changedAt });
+
+    expect(getSessionError(user, now(), changedAt.getTime() + 50, 0)).toBe(
+      SESSION_ERRORS.PASSWORD_CHANGED,
+    );
+    expect(
+      getSessionError(
+        user,
+        now(),
+        changedAt.getTime() + 50,
+        changedAt.getTime() - 1,
+      ),
+    ).toBe(SESSION_ERRORS.PASSWORD_CHANGED);
+  });
+
+  it('accepts a sign-in that verified the current password version', () => {
+    const changedAt = new Date();
+
+    expect(
+      getSessionError(
+        buildUser({ changedPasswordAt: changedAt }),
+        now(),
+        changedAt.getTime(),
+        changedAt.getTime(),
+      ),
+    ).toBeNull();
+    expect(getSessionError(buildUser(), now(), Date.now(), 0)).toBeNull();
+  });
+
+  it('reads the issue time, sign-in time and password version from token claims', () => {
+    const changedAt = new Date();
+    const user = buildUser({ changedPasswordAt: changedAt });
+    const claims = {
+      iat: now(),
+      [SIGNED_IN_AT_CLAIM]: changedAt.getTime() + 50,
+    };
+
+    expect(
+      getTokenSessionError(user, {
+        ...claims,
+        [PASSWORD_VERSION_CLAIM]: changedAt.getTime(),
+      }),
+    ).toBeNull();
+    expect(
+      getTokenSessionError(user, { ...claims, [PASSWORD_VERSION_CLAIM]: 0 }),
+    ).toBe(SESSION_ERRORS.PASSWORD_CHANGED);
+    expect(
+      getTokenSessionError(user, { ...claims, [PASSWORD_VERSION_CLAIM]: '0' }),
+    ).toBeNull();
   });
 });
