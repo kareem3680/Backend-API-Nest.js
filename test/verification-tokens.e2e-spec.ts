@@ -203,6 +203,121 @@ describe('Verification tokens (e2e)', () => {
 
   // Anyone who knows an address can ask for a reset code; that must not take away a token its
   // owner already verified. Requests are 2 minutes apart, so tests move earlier requests back.
+  describe('a reset while the account is being blocked', () => {
+    const ownAccount = async (label: string) => {
+      const own = await createCompany(ctx, `${label}-${++seq}`);
+      const user = await createUser(ctx, `${label}-${++seq}`, 'user', own.id);
+      return { own, user, token: await resetToken(user) };
+    };
+    const passwordOf = async (user: User) =>
+      (
+        await ctx.dataSource.getRepository(User).findOneOrFail({
+          where: { id: user.id },
+          select: { id: true, password: true },
+        })
+      ).password;
+    const pause = (ms: number) =>
+      new Promise<undefined>((resolve) =>
+        setTimeout(() => resolve(undefined), ms),
+      );
+
+    // The change is made, not yet committed, when the reset has already found the account valid.
+    it.each<[string, (own: Company, user: User) => [string, string]]>([
+      [
+        'its company is suspended',
+        (own) => ['UPDATE companies SET active = false WHERE id = $1', own.id],
+      ],
+      [
+        'it is deactivated',
+        (_own, user) => [
+          'UPDATE users SET active = false WHERE id = $1',
+          user.id,
+        ],
+      ],
+      [
+        'it leaves its company',
+        (_own, user) => [
+          'UPDATE users SET company_id = NULL, job_id = NULL WHERE id = $1',
+          user.id,
+        ],
+      ],
+    ])('is refused when %s before it commits', async (_label, change) => {
+      const { own, user, token } = await ownAccount('reset-blocked');
+      const before = await passwordOf(user);
+      const block = ctx.dataSource.createQueryRunner();
+      await block.connect();
+      await block.startTransaction();
+      try {
+        const [sql, id] = change(own, user);
+        await block.query(sql, [id]);
+        const reset = resetPassword(user, token).then((res) => res);
+        expect(await Promise.race([reset, pause(1500)])).toBeUndefined();
+        await block.commitTransaction();
+
+        const res = await reset;
+        expect(res.status).toBe(400);
+        expect((res.body as { message: string }).message).toBe(
+          'Reset code is not verified',
+        );
+        expect(await passwordOf(user)).toBe(before);
+      } finally {
+        if (block.isTransactionActive) {
+          await block.rollbackTransaction();
+        }
+        await block.release();
+      }
+    });
+
+    it('makes a suspension that starts during the reset wait until it has committed', async () => {
+      const { own, user, token } = await ownAccount('reset-first');
+      const root = await superAdminFor(ctx);
+      const auth = bearer((await tokensFor(ctx, root)).accessToken);
+      const isActive = async () =>
+        (
+          await ctx.dataSource
+            .getRepository(Company)
+            .findOneByOrFail({ id: own.id })
+        ).active;
+      const verification = ctx.app.get(VerificationService);
+      const invalidateAll = verification.invalidateAll.bind(verification);
+      let reached!: () => void;
+      const uncommitted = new Promise<void>((r) => (reached = r));
+      let commit!: () => void;
+      const committed = new Promise<void>((r) => (commit = r));
+      const spy = vi
+        .spyOn(verification, 'invalidateAll')
+        .mockImplementationOnce(async (manager, userId) => {
+          await invalidateAll(manager, userId);
+          reached();
+          await committed;
+        });
+
+      try {
+        const reset = resetPassword(user, token).then((res) => res);
+        await uncommitted;
+        const suspension = http()
+          .patch(api(`/companies/deactivate/${own.id}`))
+          .set(auth)
+          .then((res) => res);
+        expect(await Promise.race([suspension, pause(1000)])).toBeUndefined();
+        expect(await isActive()).toBe(true);
+        commit();
+
+        expect((await reset).status).toBe(200);
+        expect((await suspension).status).toBe(200);
+        expect(await isActive()).toBe(false);
+        const { accessToken } = (await reset).body as { accessToken: string };
+        await http()
+          .get(api('/profile/me'))
+          .set(bearer(accessToken))
+          .expect(401);
+      } finally {
+        commit();
+        spy.mockRestore();
+      }
+    });
+  });
+
   describe('a verified reset token next to a newer code', () => {
     const afterCooldown = (user: User) =>
       ctx.dataSource.query(

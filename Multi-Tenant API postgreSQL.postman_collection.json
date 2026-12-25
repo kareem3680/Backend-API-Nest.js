@@ -400,7 +400,7 @@
                 "me"
               ]
             },
-            "description": "Updates `name`, `phone` and `profileImage`. The email is changed only through the three email-change requests below; sending `email` here answers 400."
+            "description": "Updates `name`, `phone` and `profileImage`. A field left out stays unchanged, null clears `phone` or `profileImage`, and an empty value answers 400. The email is changed only through the three email-change requests below; sending `email` here answers 400."
           },
           "response": []
         },
@@ -1116,7 +1116,7 @@
                 }
               ]
             },
-            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin. `limit` is 1 to 100; an unknown field, a malformed key or an empty value answers 400."
           },
           "response": []
         },
@@ -1373,7 +1373,7 @@
                 }
               ]
             },
-            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin. `limit` is 1 to 100; an unknown field, a malformed key or an empty value answers 400."
           },
           "response": []
         },
@@ -1563,7 +1563,7 @@
                 }
               ]
             },
-            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin. `limit` is 1 to 100; an unknown field, a malformed key or an empty value answers 400."
           },
           "response": []
         },
@@ -2213,7 +2213,7 @@
                 }
               ]
             },
-            "description": "Background messages that failed for good, newest first. Saves the first id as `{{deadLetterId}}`."
+            "description": "Background messages that failed for good, newest first. Times are ISO 8601 in UTC. Saves the first id as `{{deadLetterId}}`."
           },
           "response": []
         },

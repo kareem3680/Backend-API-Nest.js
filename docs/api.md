@@ -47,8 +47,12 @@ In requests, a date and time may carry an offset (`2026-12-24T17:15:09+02:00`); 
 | `401` | Missing, invalid or expired token; ended session; wrong credentials; wrong code; deactivated account or suspended company |
 | `403` | Signed in, but without the permission                                                                                     |
 | `404` | Record or route not found                                                                                                 |
+| `413` | The body is over 100 KB, or a form has more than 1000 fields                                                              |
+| `415` | The body's charset or content encoding is not supported                                                                   |
 | `429` | Too many requests or wrong passwords. A [limit](secur.md#rate-limits) adds a `Retry-After` header in seconds              |
 | `500` | Unexpected error. The message is generic outside development                                                              |
+
+A body that cannot be read, such as malformed JSON, answers `400` with `Bad Request`. The answer never quotes the body.
 
 ## Languages
 
@@ -85,24 +89,25 @@ Lists return a page of records:
 
 `next` and `prev` appear only when that page exists.
 
-| Feature    | Example                                            | Notes                                                                   |
-| ---------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
-| Pages      | `?page=1&limit=10`                                 | Default 10 records, at most 100                                         |
-| Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default                           |
-| Fields     | `?fields=name,phone`                               | `id` is always included                                                 |
-| Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message   |
-| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date, both days included, in UTC. `from` not after `to` |
-| Filter     | `?active=true`                                     | Exact match on a field                                                  |
-| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`, `in`, `nin`                       |
-| Lists      | `?filters[role][in]=user,admin`                    | `in` and `nin` take 1 to 50 values separated by commas                  |
+| Feature    | Example                                            | Notes                                                                                                               |
+| ---------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Pages      | `?page=1&limit=10`                                 | `page` from 1, `limit` from 1 to 100. Default 10 records                                                            |
+| Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default. Ties are ordered by `id`                                             |
+| Fields     | `?fields=name,phone`                               | `id` is always included                                                                                             |
+| Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message. The text is matched literally, ignoring case |
+| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date, both days included, in UTC. `from` not after `to`                                             |
+| Filter     | `?active=true`                                     | Exact match on a field                                                                                              |
+| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`, `in`, `nin`                                                                   |
+| Lists      | `?filters[role][in]=user,admin`                    | `in` and `nin` take 1 to 50 values separated by commas                                                              |
 
-- Field names can be camelCase or snake_case. Unknown and secret fields answer `400`.
-- Each value must match its field: a UUID, one of the allowed values, `true` or `false`, a whole number in range, a number or a date. Anything else answers `400`.
+- Field names can be camelCase or snake_case. Unknown and secret fields answer `400`, and so does a filter key not written exactly as `filters[field][operator]`.
+- Each value must match its field: a UUID, one of the allowed values, `true` or `false`, a whole number in range, a number or a date. Anything else, an empty value included, answers `400`.
 - A date without a time covers the whole UTC day: `to=2026-12-31` includes all of 31 December, and `gt` starts the day after. Dates must be ISO 8601.
-- An invalid `from` or `to`, a `from` after `to`, or `sort`, `fields` or `keyword` sent twice answers `400`.
+- A `page` or `limit` that is not a whole number in its range answers `400`.
+- An invalid or empty `from` or `to`, a `from` after `to`, or `sort`, `fields` or `keyword` sent twice answers `400`.
 - An unknown operator answers `400` with the supported ones. So does an operator sent twice for the same field, and an `in` or `nin` list that is empty, has an empty item or holds more than 50 values.
-- `GET /companies`, `GET /companies/{id}/users` and `GET /admin-dashboard` support everything above. A `limit` above 100 returns 100 records.
-- `GET /notifications` supports pages, sorting, fields, search and date range, plus `status`, `module` and `importance`. Other keys, and a `limit` above 100, answer `400`.
+- `GET /companies`, `GET /companies/{id}/users` and `GET /admin-dashboard` support everything above.
+- `GET /notifications` supports pages, sorting, fields, search and date range, plus `status`, `module` and `importance`. Other keys answer `400`.
 
 ## Log-in and tokens
 
@@ -203,7 +208,11 @@ Limits and expiry rules are in [One-time codes and tokens](secur.md#one-time-cod
 
 ## Profile
 
-`GET /profile/me` returns the signed-in user. `PATCH /profile/me` accepts `name` (3 to 30 characters), `phone` and `profileImage`, all optional, and returns the updated profile. It refuses `email` with `400`.
+`GET /profile/me` returns the signed-in user. `PATCH /profile/me` accepts `name` (3 to 30 characters), `phone` and `profileImage`, and returns the updated profile.
+
+- A field left out stays unchanged.
+- `null` clears `phone` or `profileImage`. The name cannot be cleared.
+- An empty or blank value, or one that is not text, answers `400`. So does `email`.
 
 ### Register a push device
 
@@ -408,7 +417,7 @@ How delivery works is in [Notification delivery](background-work.md#notification
 
 ## Dead letters
 
-`GET /outbox/dead-letters?topic=&page=1&limit=10` returns an array, newest first, without a `pagination` object. `limit` is at most 100.
+`GET /outbox/dead-letters?topic=user.created&page=1&limit=10` returns an array, newest first, without a `pagination` object. `page` and `limit` follow the same rules as in [List queries](#list-queries).
 
 `GET /outbox/dead-letters/{id}` returns one:
 
@@ -419,16 +428,18 @@ How delivery works is in [Notification delivery](background-work.md#notification
   "payload": { "userId": "58bd857c-4926-449c-85f3-4cbd78d87fd5" },
   "headers": {},
   "key": null,
-  "createdAt": 1798132512603,
+  "createdAt": "2026-12-24T17:15:12.603Z",
   "attempts": 20,
   "lastError": "Email not sent: MailError",
-  "history": [],
+  "history": [
+    { "attempt": 1, "at": "2026-12-24T17:15:13.120Z", "error": "MailError" }
+  ],
   "reason": "exhausted",
-  "failedAt": 1798132612603
+  "failedAt": "2026-12-24T17:16:52.603Z"
 }
 ```
 
-`history` lists the failed attempts, oldest first. Times here are in milliseconds since 1970, in UTC.
+`history` lists the failed attempts, oldest first.
 
 `POST /outbox/dead-letters/{id}/requeue` returns `{ "requeued": 1 }`, or `404` for an unknown id.
 
@@ -491,6 +502,7 @@ Errors carry a `code` that is the same in every language, and a `message` transl
 | `RATE_LIMIT_EXCEEDED` | 429    | `socketError`: the socket rate limit is reached and the message is dropped     |
 | `INTERNAL_ERROR`      | 500    | `connect_error` or `exception`: the server failed                              |
 
+- A browser page whose `Origin` is not in `ALLOWED_ORIGINS` is refused before the connection. Polling gets `403` with `{ "code": 4, "message": "Origin not allowed" }`, and a WebSocket upgrade gets `400` with the text `Origin not allowed`. Clients that send no `Origin`, such as native mobile apps, need only a valid token.
 - A refused connection gets `connect_error` with the `message`, and `{ "code", "statusCode" }` in `data`.
 - For a deactivated account, a suspended company, a changed password or an ended session, `AUTH_FAILED` carries that reason as its `message`.
 - Every client event counts toward the socket rate limit (`SOCKET_RATE_LIMIT_*`, 20 per minute per connection by default).

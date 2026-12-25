@@ -1,4 +1,5 @@
 {
+  "isNotEmpty": "{property} should not be empty",
   "passwordStrength": "Password must contain at least one letter and one number",
   "resetCodeFormat": "resetCode must be a 6-digit code",
   "codeFormat": "code must be a 6-digit code",

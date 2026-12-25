@@ -87,7 +87,19 @@
     "invalidUuid": "فشل التحقق (المعرّف يجب أن يكون UUID)",
     "tokenExpired": "انتهت صلاحية رمز الدخول",
     "tokenMalformed": "رمز الدخول غير صالح",
-    "tokenInvalidSignature": "توقيع رمز الدخول غير صالح"
+    "tokenInvalidSignature": "توقيع رمز الدخول غير صالح",
+    "tokenUnsupportedAlgorithm": "خوارزمية رمز الدخول غير مدعومة",
+    "tokenUnsupportedHeader": "ترويسة رمز الدخول غير مدعومة",
+    "tokenNotYetValid": "رمز الدخول غير صالح بعد",
+    "tokenIssuedInFuture": "تاريخ إصدار رمز الدخول في المستقبل",
+    "refreshTokenInvalid": "رمز التحديث غير صالح",
+    "refreshTokenExpired": "انتهت صلاحية رمز التحديث",
+    "refreshTokenReused": "تم استخدام رمز التحديث من قبل",
+    "bodyTooLarge": "حجم الطلب أكبر من المسموح به",
+    "tooManyParameters": "عدد الحقول أكبر من المسموح به",
+    "unsupportedCharset": "ترميز الأحرف \"{value}\" غير مدعوم",
+    "unsupportedEncoding": "ضغط المحتوى \"{value}\" غير مدعوم",
+    "undecodableParam": "تعذر فك ترميز القيمة '{value}' في المسار"
   },
   "socket": {
     "authRequired": "تسجيل الدخول مطلوب",

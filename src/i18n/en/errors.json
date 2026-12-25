@@ -87,7 +87,19 @@
     "invalidUuid": "Validation failed (uuid is expected)",
     "tokenExpired": "token expired",
     "tokenMalformed": "malformed token",
-    "tokenInvalidSignature": "invalid signature"
+    "tokenInvalidSignature": "invalid signature",
+    "tokenUnsupportedAlgorithm": "unsupported algorithm",
+    "tokenUnsupportedHeader": "unsupported critical header",
+    "tokenNotYetValid": "token not yet valid",
+    "tokenIssuedInFuture": "token issued in the future",
+    "refreshTokenInvalid": "Refresh token invalid",
+    "refreshTokenExpired": "Refresh token expired",
+    "refreshTokenReused": "Refresh token reused",
+    "bodyTooLarge": "request entity too large",
+    "tooManyParameters": "too many parameters",
+    "unsupportedCharset": "unsupported charset \"{value}\"",
+    "unsupportedEncoding": "unsupported content encoding \"{value}\"",
+    "undecodableParam": "Failed to decode param '{value}'"
   },
   "socket": {
     "authRequired": "Authentication required",

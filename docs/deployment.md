@@ -93,6 +93,7 @@ docker compose down        # add -v to delete the local data
 
 - Compose reads `.env` only for its own `LOCAL_*` variables. The app's settings there never reach the containers, so the stack cannot reach your real database, mail server or Firebase.
 - Emails are only logged. Push and telemetry are off.
+- The app containers run under an init process (`init: true`), so a stop during startup takes effect at once.
 - `LOCAL_APP_PORT` changes the published port, and `LOCAL_ALLOWED_ORIGINS` the browser origins.
 
 ## Reverse proxy

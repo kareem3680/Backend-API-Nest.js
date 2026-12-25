@@ -5,6 +5,8 @@ name: api-postgre-sql
 x-app: &app
   build: .
   image: api-postgre-sql:local
+  # Forwards signals: as process 1, Node ignores SIGTERM until the app has installed its handlers.
+  init: true
   environment:
     # development: readable logs and error details for local work; the local database has no TLS.
     NODE_ENV: development

@@ -49,18 +49,25 @@ describe('HttpExceptionFilter', () => {
     expect(logged).not.toContain('acme.example');
   });
 
-  it('neither answers nor logs the body quoted by a JSON syntax error', () => {
-    const syntaxError = (() => {
-      try {
-        return JSON.parse('{"password":hunter2}') as Error;
-      } catch (error) {
-        return error as Error;
-      }
-    })();
-    expect(syntaxError.message).toContain('hunter2');
+  const syntaxError = (() => {
+    try {
+      return JSON.parse('{"password":hunter2}') as Error;
+    } catch (error) {
+      return error as Error;
+    }
+  })();
 
+  it.each([
+    ['in the wording of this engine', syntaxError.message],
+    ['in any other wording', 'Cannot read hunter2 near position 12'],
+  ])('neither answers nor logs a body quoted %s', (_label, message) => {
+    expect(message).toContain('hunter2');
+
+    // As Nest wraps what body-parser throws.
     const { body, logged } = handle(
-      new BadRequestException(syntaxError.message),
+      new BadRequestException(message, {
+        cause: Object.assign(new SyntaxError(message), { status: 400 }),
+      }),
     );
 
     expect(body.message).toBe('errors.http.badRequest');

@@ -48,12 +48,8 @@ export class ProfileService {
   ): Promise<ProfileResponseDto> {
     const { name, phone, profileImage } = updateData;
 
-    const updateFields: Record<string, unknown> = {};
-    if (name) updateFields.name = name;
-    if (phone) updateFields.phone = phone;
-    if (profileImage) updateFields.profileImage = profileImage;
-
-    await this.userRepository.update(userId, updateFields);
+    // TypeORM leaves undefined fields out of the update; null is written.
+    await this.userRepository.update(userId, { name, phone, profileImage });
 
     const user = await this.findProfileOrFail(userId);
     this.logger.info('Updated user profile', { userId });

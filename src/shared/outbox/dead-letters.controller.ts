@@ -10,9 +10,13 @@ import {
 } from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import { t } from '@nestjs/i18n';
-import { OutboxDeadLetters, type OutboxDeadLetter } from '@nestjs/outbox';
+import { OutboxDeadLetters } from '@nestjs/outbox';
 import { DeadLetterPolicy } from './dead-letter.policy.js';
 import { DeadLetterQueryDto } from './dto/dead-letter-query.dto.js';
+import {
+  toDeadLetterResponse,
+  type DeadLetterResponse,
+} from './dto/dead-letter-response.dto.js';
 import { LoggerService } from '../../common/utils/logger.util.js';
 
 // Messages that failed for good. Payloads hold ids only; requeueing keeps the message id, so
@@ -27,21 +31,22 @@ export class DeadLettersController {
   @Get()
   async list(
     @Query() { topic, page, limit }: DeadLetterQueryDto,
-  ): Promise<OutboxDeadLetter[]> {
-    return this.deadLetters.list({
+  ): Promise<DeadLetterResponse[]> {
+    const deadLetters = await this.deadLetters.list({
       topic,
       limit,
       offset: (page - 1) * limit,
     });
+    return deadLetters.map(toDeadLetterResponse);
   }
 
   @Get(':id')
-  async get(@Param('id') id: string): Promise<OutboxDeadLetter> {
+  async get(@Param('id') id: string): Promise<DeadLetterResponse> {
     const deadLetter = await this.deadLetters.get(id);
     if (!deadLetter) {
       throw new NotFoundException(t('errors.outbox.deadLetterNotFound'));
     }
-    return deadLetter;
+    return toDeadLetterResponse(deadLetter);
   }
 
   @Post(':id/requeue')

@@ -12,6 +12,9 @@ describe('Dead letters (e2e)', () => {
   let ctx: E2eContext;
   let token: string;
   const id = randomUUID();
+  const CREATED_AT = Date.now() - 2000;
+  const ATTEMPT_AT = CREATED_AT + 1000;
+  const FAILED_AT = CREATED_AT + 2000;
   const api = (path: string) => `/api/v1/outbox/dead-letters${path}`;
   const call = (method: 'get' | 'post', path: string) =>
     request(ctx.app.getHttpServer())
@@ -26,8 +29,14 @@ describe('Dead letters (e2e)', () => {
     await ctx.dataSource.query(
       `INSERT INTO nest_outbox.dead_letters
          (id, seq, topic, payload, headers, key, created_at, attempts, last_error, history, reason, failed_at)
-       VALUES ($1, 0, 'user.created', $2, '{}', NULL, $3, 20, 'Email not sent: MailError 421', '[]', 'exhausted', $3)`,
-      [id, JSON.stringify({ userId: randomUUID() }), Date.now()],
+       VALUES ($1, 0, 'user.created', $2, '{}', NULL, $3, 20, 'Email not sent: MailError 421', $4, 'exhausted', $5)`,
+      [
+        id,
+        JSON.stringify({ userId: randomUUID() }),
+        CREATED_AT,
+        JSON.stringify([{ attempt: 1, at: ATTEMPT_AT, error: 'MailError' }]),
+        FAILED_AT,
+      ],
     );
   });
 
@@ -53,6 +62,53 @@ describe('Dead letters (e2e)', () => {
 
     const empty = await call('get', '?topic=no.such.topic').expect(200);
     expect(empty.body.data).toEqual([]);
+  });
+
+  it('gives every time as ISO 8601 UTC, in the list and alone', async () => {
+    const times = {
+      createdAt: new Date(CREATED_AT).toISOString(),
+      failedAt: new Date(FAILED_AT).toISOString(),
+      history: [
+        {
+          attempt: 1,
+          at: new Date(ATTEMPT_AT).toISOString(),
+          error: 'MailError',
+        },
+      ],
+    };
+    const listed = await call('get', '?topic=user.created&limit=1').expect(200);
+    expect(listed.body.data[0]).toMatchObject(times);
+    const single = await call('get', `/${id}`).expect(200);
+    expect(single.body.data).toMatchObject(times);
+  });
+
+  it('pages over dead letters that failed at the same time without repeating one', async () => {
+    const topic = `ties-${id}`;
+    const ids = Array.from({ length: 9 }, () => randomUUID());
+    try {
+      for (const tied of ids) {
+        await ctx.dataSource.query(
+          `INSERT INTO nest_outbox.dead_letters
+             (id, seq, topic, payload, headers, key, created_at, attempts, last_error, history, reason, failed_at)
+           VALUES ($1, 0, $2, '{}', '{}', NULL, 1, 1, 'x', '[]', 'exhausted', 1)`,
+          [tied, topic],
+        );
+      }
+      const seen: string[] = [];
+      for (const page of [1, 2, 3]) {
+        const res = await call(
+          'get',
+          `?topic=${topic}&limit=3&page=${page}`,
+        ).expect(200);
+        seen.push(...(res.body.data as { id: string }[]).map((d) => d.id));
+      }
+      expect(seen).toEqual(ids.sort().reverse());
+    } finally {
+      await ctx.dataSource.query(
+        `DELETE FROM nest_outbox.dead_letters WHERE topic = $1`,
+        [topic],
+      );
+    }
   });
 
   it('refuses unknown query fields and out-of-range pages', async () => {

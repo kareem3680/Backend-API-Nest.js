@@ -179,14 +179,78 @@ describe('ApiFeatures', () => {
     );
   });
 
-  it('caps the page size', async () => {
+  it.each(
+    ['page', 'limit'].flatMap((name) =>
+      ['', ' ', '0', '-1', '1.5', '1e1', '0x1', '1 ', 'abc', ['1', '2']].map(
+        (value) => [name, value] as const,
+      ),
+    ),
+  )('refuses %s=%j', (name, value) => {
+    expect(() => parametersOf({ [name]: value })).toThrow(BadRequestException);
+  });
+
+  it('takes a limit from 1 to 100 and refuses more', async () => {
+    for (const limit of ['1', '100']) {
+      const qb = dataSource.getRepository(User).createQueryBuilder('user');
+      vi.spyOn(qb, 'getCount').mockResolvedValue(0);
+      const features = ApiFeatures.fromRequest(qb, { limit });
+
+      await features.build().paginate();
+
+      expect(features.getPaginationResult()?.limit).toBe(Number(limit));
+    }
+    expect(() => parametersOf({ limit: '101' })).toThrow(BadRequestException);
+  });
+
+  it.each([
+    'filters',
+    'filters[jobId]',
+    'filters[jobId][]',
+    'filters[][eq]',
+    'filters[jobId][gte',
+    'filters[jobId]gte]',
+    'filters[jobId][gte]x',
+    'filters[jobId][gte][lt]',
+    'xfilters[jobId][gte]',
+    'jobId[gte]',
+    'jobId]',
+  ])('refuses the malformed key %s', (key) => {
+    expect(() => parametersOf({ [key]: '1' })).toThrow(BadRequestException);
+  });
+
+  it.each([
+    'phone',
+    'position',
+    'role',
+    'filters[phone][eq]',
+    'filters',
+    'searchFields',
+    'filters[name][ne]',
+    'filters[jobId][gte]',
+  ])('refuses an empty value for %s', (key) => {
+    for (const value of ['', '  ']) {
+      expect(() => parametersOf({ [key]: value })).toThrow(BadRequestException);
+    }
+  });
+
+  it('breaks ties by id, once, whatever the sort', () => {
+    const orderOf = (query: Record<string, unknown>) =>
+      parametersOf(query).sql.split(' ORDER BY ')[1];
+
+    expect(orderOf({})).toBe('"user"."created_at" DESC, "user"."id" ASC');
+    expect(orderOf({ sort: '-name,role' })).toBe(
+      '"user"."name" DESC, "user"."role" ASC, "user"."id" ASC',
+    );
+    expect(orderOf({ sort: '-id' })).toBe('"user"."id" DESC');
+    expect(orderOf({ sort: 'name,-id' })).toBe(
+      '"user"."name" ASC, "user"."id" DESC',
+    );
+  });
+
+  it('escapes the LIKE wildcards of a keyword', () => {
     const qb = dataSource.getRepository(User).createQueryBuilder('user');
-    const features = ApiFeatures.fromRequest(qb, { limit: '100000' });
-    features.build();
-    vi.spyOn(qb, 'getCount').mockResolvedValue(0);
+    ApiFeatures.fromRequest(qb, { keyword: '50%_\\.*' }, ['user.name']).build();
 
-    await features.paginate();
-
-    expect(features.getPaginationResult()?.limit).toBe(100);
+    expect(qb.getParameters().keyword0).toBe('%50\\%\\_\\\\.*%');
   });
 });

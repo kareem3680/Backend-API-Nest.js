@@ -24,7 +24,7 @@ describe('PasswordService reset flow', () => {
     ReturnType<typeof vi.fn>
   >;
   let manager: Record<
-    'update' | 'save' | 'delete' | 'query',
+    'findOne' | 'update' | 'save' | 'delete' | 'query',
     ReturnType<typeof vi.fn>
   >;
   let disconnectSessions: ReturnType<typeof vi.fn>;
@@ -58,7 +58,17 @@ describe('PasswordService reset flow', () => {
       consumeToken: vi.fn().mockResolvedValue({ newEmail: null }),
       invalidateAll: vi.fn(),
     };
+    const findUser = (id?: string) =>
+      [...users.values()].find((user) => user.id === id);
     manager = {
+      findOne: vi.fn((entity: unknown, { where }: { where: { id: string } }) =>
+        Promise.resolve(
+          (entity === Company
+            ? [...users.values()].find((user) => user.companyId === where.id)
+                ?.company
+            : findUser(where.id)) ?? null,
+        ),
+      ),
       update: vi.fn(
         (_entity: unknown, { id }: { id: string }, values: Partial<User>) => {
           const user = [...users.values()].find((u) => u.id === id)!;

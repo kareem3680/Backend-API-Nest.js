@@ -30,14 +30,34 @@ const KNOWN_MESSAGES: Record<string, I18nKey> = {
   'token expired': 'errors.http.tokenExpired',
   'malformed token': 'errors.http.tokenMalformed',
   'invalid signature': 'errors.http.tokenInvalidSignature',
+  'unsupported algorithm': 'errors.http.tokenUnsupportedAlgorithm',
+  'unsupported critical header': 'errors.http.tokenUnsupportedHeader',
+  'token not yet valid': 'errors.http.tokenNotYetValid',
+  'token issued in the future': 'errors.http.tokenIssuedInFuture',
+  'Refresh token invalid': 'errors.http.refreshTokenInvalid',
+  'Refresh token expired': 'errors.http.refreshTokenExpired',
+  'Refresh token reused': 'errors.http.refreshTokenReused',
+  'request entity too large': 'errors.http.bodyTooLarge',
+  'too many parameters': 'errors.http.tooManyParameters',
 };
+const MESSAGES_WITH_VALUE: [RegExp, I18nKey][] = [
+  [/^unsupported charset "(.*)"$/s, 'errors.http.unsupportedCharset'],
+  [/^unsupported content encoding "(.*)"$/s, 'errors.http.unsupportedEncoding'],
+  [/^Failed to decode param '(.*)'$/s, 'errors.http.undecodableParam'],
+];
 // PostgreSQL cannot store a NUL character, which JSON strings and query values may carry.
 const INVALID_BYTE_SEQUENCE = '22021';
 const hasUnstorableText = (exception: unknown): boolean =>
   exception instanceof QueryFailedError &&
   (exception.driverError as { code?: string }).code === INVALID_BYTE_SEQUENCE;
-// A JSON syntax error quotes the body, which may hold a password.
-const QUOTES_BODY = /^Unexpected token .* is not valid JSON$/s;
+// The body could not be read. The parser's message may quote it, and so a password, in wording
+// that differs between versions, so it is never used. Nest keeps the parser's error as the cause.
+const isUnreadableBody = (exception: unknown): boolean =>
+  exception instanceof HttpException &&
+  exception.getStatus() === (HttpStatus.BAD_REQUEST as number) &&
+  !(exception.cause instanceof URIError) &&
+  (exception.cause as { status?: unknown } | undefined)?.status ===
+    HttpStatus.BAD_REQUEST;
 const EMAIL = /[^\s"@]{1,64}@[^\s"@]+/g;
 const ROUTE_NOT_FOUND = /^Cannot ([A-Z]+) (\S+)$/;
 
@@ -86,7 +106,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       errorStack = exception.stack;
     }
 
-    if (QUOTES_BODY.test(message)) {
+    if (isUnreadableBody(exception)) {
       message = 'Bad Request';
     }
 
@@ -138,6 +158,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
         locale,
         args: { method: route[1], path: route[2] },
       });
+    }
+    for (const [pattern, valueKey] of MESSAGES_WITH_VALUE) {
+      const match = pattern.exec(message);
+      if (match) {
+        return this.i18n.translate(valueKey, {
+          locale,
+          args: { value: match[1] },
+        });
+      }
     }
     return message;
   }

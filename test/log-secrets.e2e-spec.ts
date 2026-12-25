@@ -166,6 +166,38 @@ describe('Secrets stay out of the logs (e2e)', () => {
     expect(output).toContain('Email changed');
   });
 
+  it('neither logs nor answers any part of a body that is not valid JSON', async () => {
+    const LONG = 'long-body-secret-'.repeat(40);
+    const answers: string[] = [];
+    for (const [body, ...parts] of [
+      ['zqx', 'zqx'],
+      ['"zqxshort"', 'zqxshort'],
+      ['{zqxkey', 'zqxkey'],
+      ['{"password":Hunter2zq}', 'Hunter2zq'],
+      ['{"password":"Hunter3zq"', 'Hunter3zq'],
+      ['{"password":"Hunter4zq",}', 'Hunter4zq'],
+      ['{"password":"Hunter5zq"} tail6zq', 'Hunter5zq', 'tail6zq'],
+      ['{"password":"Hunter7zq\n"}', 'Hunter7zq'],
+      ['{"password":"Hunter8zq\\x"}', 'Hunter8zq'],
+      [`{"password":"${LONG}" "${LONG}"}`, 'long-body-secret'],
+      [`${LONG}{`, 'long-body-secret'],
+      [`{"a":"${LONG}","token":eyJhbGciOi.zq}`, 'eyJhbGciOi', 'long-body'],
+    ]) {
+      const res = await http()
+        .post(api('/auth/refresh'))
+        .set('Content-Type', 'application/json')
+        .send(body)
+        .expect(400);
+      expect((res.body as { message: string }).message).toBe('Bad Request');
+      answers.push(res.text);
+      for (const part of parts) {
+        expect(answers.join('\n').includes(part), part).toBe(false);
+      }
+      keep(...parts);
+    }
+    expect(output).toContain('400 - Bad Request');
+  });
+
   it('wrote none of the values used', () => {
     expect(output.length).toBeGreaterThan(0);
     for (const secret of secrets) {

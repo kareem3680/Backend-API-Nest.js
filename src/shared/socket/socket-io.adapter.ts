@@ -55,6 +55,12 @@ export class SocketIoAdapter extends IoAdapter {
         methods: ['GET', 'POST'],
         credentials: true,
       },
+      // CORS alone does not stop a WebSocket. Clients other than browsers send no Origin.
+      allowRequest: ({ headers: { origin } }, callback) => {
+        const allowed =
+          origin === undefined || this.allowedOrigins.includes(origin);
+        callback(allowed ? null : 'Origin not allowed', allowed);
+      },
     } as ServerOptions) as Server;
     server.adapter(
       createAdapter(this.settled(this.pubClient), this.settled(this.subClient)),

@@ -74,7 +74,7 @@ Log-out, a password change or reset, and deactivation remove the user's device t
 
 ### Sockets
 
-A socket is authenticated when it connects and again on every message. Browser clients can connect only from `ALLOWED_ORIGINS`. See [Socket.io](api.md#socketio) for the client side.
+A socket is authenticated when it connects and again on every message. A handshake whose `Origin` is not in `ALLOWED_ORIGINS` is refused, over polling and WebSocket. Clients that send no `Origin`, such as native mobile apps, need only a valid token. See [Socket.io](api.md#socketio) for the client side.
 
 ## Passwords
 
@@ -108,7 +108,7 @@ Password reset and email change share `src/modules/identity/verification`. The c
 
 - One request every 2 minutes and 5 per hour, for each user and purpose.
 - Password reset always gives the same answer whether or not the email is registered. A code is sent only to accounts that can sign in.
-- The four `/forget-password` routes take at least 500 ms for every outcome: registered or unknown address, blocked account, wrong code or token, invalid body, failure or success. A per-address `429` from the rate limiter answers at once, since it does not depend on the account. A request that takes longer logs a warning with the route and duration only.
+- The four `/forget-password` routes take at least 500 ms for every outcome: registered or unknown address, blocked account, wrong code or token, invalid body, failure or success. A per-address `429` from the rate limiter answers at once, since it does not depend on the account. So does a body refused before it reaches the route: malformed JSON or a NUL character. A request that takes longer logs a warning with the route and duration only.
 - `send-reset-code` and `resend-reset-code` store the request and its email before the answer.
 - Email change needs the current password, and the code goes to the new address to prove ownership.
 - The code is generated when the email is sent. If sending is retried, a new code replaces the old one. A request not sent within 10 minutes is dropped. The address and account status are read after the code is issued, so the email goes to the current address and never to a blocked account.
@@ -122,7 +122,7 @@ Password reset and email change share `src/modules/identity/verification`. The c
 **The verification token**
 
 - A correct code returns a random 32-byte token, valid 10 minutes, usable once, and bound to the user and purpose. Only its hash is stored.
-- `reset-password` checks the token before hashing the new password, then spends it inside the transaction.
+- `reset-password` checks the token before hashing the new password, then spends it inside the transaction. That transaction locks the company and the account and checks both again, so a reset fails if the company was suspended or the account deactivated before it commits.
 - Spending the token deletes its row inside the same transaction as the change, so two concurrent uses cannot both succeed.
 - A new password-reset request replaces the pending code but keeps a token already verified, because anyone who knows an address can make that request. A new email-change request replaces both.
 - A password change, password reset or email change deletes every pending code and token of the user.
@@ -153,8 +153,9 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 
 - Request bodies are validated with `class-validator` DTOs. Unknown fields are rejected with `400`.
 - Record ids in paths must be UUIDs.
+- Malformed JSON answers `400`. No part of the body reaches the answer or the logs, whatever the parser reports.
 - List queries accept only the entity's own fields. Secret fields such as `password` are rejected.
-- Text with a NUL character, which PostgreSQL cannot store, answers `400`.
+- A NUL character anywhere in the path, query or body answers `400`, before the request reaches its route (`src/common/middleware/reject-nul.middleware.ts`). PostgreSQL cannot store one.
 - Unique constraint violations answer `400`, also when two requests race.
 
 ## HTTP protection

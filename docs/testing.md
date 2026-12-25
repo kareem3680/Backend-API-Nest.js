@@ -31,6 +31,7 @@ Never point them at a shared or production database: they apply the migrations a
 - They never read `.env`. `test/setup-e2e.ts` sets the environment. Override the services with `E2E_DATABASE_URL` and `E2E_REDIS_URL`.
 - Emails are captured in memory by `InMemoryMailTransport` (`ctx.mailbox`). Push and telemetry are off.
 - The outbox relay runs as in production, so tests wait for background delivery. The first app of each test file starts with an empty `nest_outbox.messages`, so messages another file left undelivered never reach its mailbox.
+- Each test file creates the data it needs, so any file runs alone on an empty database.
 - `test/e2e-app.ts` starts the app and creates companies, users and notifications for the tests.
 
 ## What the main suites guard
@@ -45,14 +46,16 @@ Never point them at a shared or production database: they apply the migrations a
 | `test/push-device.e2e-spec.ts`                             | Registering a push device                                                     |
 | `test/notification-socket.e2e-spec.ts`                     | Marking as read over the socket                                               |
 | `test/invalid-input.e2e-spec.ts`                           | Input the database would refuse answers `400`                                 |
+| `test/library-errors.e2e-spec.ts`                          | Errors raised by packages, in English and Arabic                              |
+| `test/profile.e2e-spec.ts`                                 | Clearing, keeping and refusing profile fields                                 |
 | `test/verification-tokens.e2e-spec.ts`                     | Password reset and email change                                               |
-| `test/list-filters.e2e-spec.ts`                            | List filters, value checks and date ranges, inside the company scope          |
+| `test/list-filters.e2e-spec.ts`                            | Filters, paging order, search and refused input on every list                 |
 | `test/data-integrity.e2e-spec.ts`                          | Read state per recipient, company suspension and user creation                |
 | `test/outbox.e2e-spec.ts`, `test/dead-letters.e2e-spec.ts` | Background delivery and dead letters                                          |
 | `test/cors.e2e-spec.ts`                                    | Allowed origins for HTTP and Socket.io                                        |
 | `test/socket-rate-limit.e2e-spec.ts`                       | One rate limit for every client socket event                                  |
 | `test/multi-instance.e2e-spec.ts`                          | Sockets and rate limits across instances                                      |
-| `test/log-secrets.e2e-spec.ts`                             | No secrets in the logs                                                        |
+| `test/log-secrets.e2e-spec.ts`                             | No secrets in the logs, malformed JSON included                               |
 | `test/*-migration.e2e-spec.ts`                             | Data migrations                                                               |
 | `test/lock-store.e2e-spec.ts`                              | The lock store contract of `@nestjs/locks` (about 30 seconds of real waiting) |
 

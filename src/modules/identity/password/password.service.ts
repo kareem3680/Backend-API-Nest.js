@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities/user.entity.js';
+import { Company } from '../entities/company.entity.js';
 import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { AuthService, IssuedTokens } from '../auth/auth.service.js';
 import { endSessions } from '../auth/end-sessions.js';
@@ -98,6 +99,9 @@ export class PasswordService {
     const password = await this.passwordHasher.hash(newPassword);
     const changedPasswordAt = new Date();
     const sessionVersion = await this.changePassword(async (manager) => {
+      if (!(await this.lockResettable(manager, user))) {
+        throw new BadRequestException(t('errors.password.notVerified'));
+      }
       const consumed = await this.verification.consumeToken(
         manager,
         user.id,
@@ -238,6 +242,30 @@ export class PasswordService {
       return;
     }
     this.logger.info('Reset code requested', { userId: user.id });
+  }
+
+  // Checks the account again inside the transaction. Its company is locked first, then the
+  // account, as suspension and deletion do: one that started earlier is waited for and refuses
+  // the reset, and one that starts later waits until the reset has committed.
+  private async lockResettable(
+    manager: EntityManager,
+    { id, companyId }: User,
+  ): Promise<boolean> {
+    const company = companyId
+      ? await manager.findOne(Company, {
+          where: { id: companyId },
+          lock: { mode: 'pessimistic_read' },
+        })
+      : null;
+    const user = await manager.findOne(User, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!user || user.companyId !== companyId) {
+      return false;
+    }
+    user.company = company;
+    return !getSessionError(user);
   }
 
   // A deactivated account, or one of a suspended company, is treated as unknown: no code, no reset.

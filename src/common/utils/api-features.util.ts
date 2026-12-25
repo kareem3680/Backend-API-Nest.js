@@ -7,7 +7,7 @@ import {
   ApiFeaturesOptions,
   FilterOperator,
 } from '../interfaces/api-features-options.interface.js';
-import { MAX_PAGE } from '../dto/pagination.dto.js';
+import { MAX_PAGE, toDigitsNumber } from '../dto/pagination.dto.js';
 import { PaginationResult } from '../interfaces/pagination-result.interface.js';
 import { parseUtcDate, type UtcDate } from './utc-date.util.js';
 
@@ -25,6 +25,8 @@ const COMPARISONS: Record<string, string> = {
   eq: '=',
   ne: '!=',
 };
+
+const FILTER_KEY = /^filters\[([^[\]]+)\]\[([^[\]]+)\]$/;
 
 export class ApiFeatures<T extends ObjectLiteral> {
   private queryBuilder: SelectQueryBuilder<T>;
@@ -81,22 +83,20 @@ export class ApiFeatures<T extends ObjectLiteral> {
     query: Record<string, unknown>,
     searchFields: string[] = [],
   ): ApiFeatures<T> {
-    const page = ApiFeatures.toPositiveInt(query.page) ?? 1;
-    if (page > MAX_PAGE) {
-      throw new BadRequestException(
-        t('errors.query.invalidValue', { args: { field: 'page' } }),
-      );
-    }
-    const requestedLimit = ApiFeatures.toPositiveInt(query.limit) ?? 10;
-    const limit = Math.min(requestedLimit, ApiFeatures.MAX_LIMIT);
+    const page = ApiFeatures.toPositiveInt(query.page, 'page', MAX_PAGE) ?? 1;
+    const limit =
+      ApiFeatures.toPositiveInt(query.limit, 'limit', ApiFeatures.MAX_LIMIT) ??
+      10;
     const sort = ApiFeatures.toText(query.sort, 'sort');
     const fields = ApiFeatures.toText(query.fields, 'fields');
     const keyword = ApiFeatures.toText(query.keyword, 'keyword');
-    // The search columns are fixed by each list; a client cannot choose them.
-    if ('searchFields' in query) {
-      throw new BadRequestException(
-        t('errors.query.invalidField', { args: { field: 'searchFields' } }),
-      );
+    // The search columns are fixed by each list, and `filters` needs a field and an operator.
+    for (const field of ['searchFields', 'filters']) {
+      if (field in query) {
+        throw new BadRequestException(
+          t('errors.query.invalidField', { args: { field } }),
+        );
+      }
     }
     const from = ApiFeatures.toDate(query.from, 'from');
     const to = ApiFeatures.toDate(query.to, 'to');
@@ -111,7 +111,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
     let filters: FilterOperator | undefined;
 
     Object.keys(query).forEach((key) => {
-      const match = key.match(/^filters\[(.+?)\]\[(.+?)\]$/);
+      const match = FILTER_KEY.exec(key);
       if (match) {
         const [, field, operator] = match;
         // No prototype: a field named __proto__ would otherwise write to every object.
@@ -125,17 +125,10 @@ export class ApiFeatures<T extends ObjectLiteral> {
     const dynamicFilters = Object.create(null) as Record<string, unknown>;
     Object.keys(query).forEach((key) => {
       if (
-        ![
-          'page',
-          'limit',
-          'sort',
-          'fields',
-          'keyword',
-          'from',
-          'to',
-          'filters',
-        ].includes(key) &&
-        !key.startsWith('filters[')
+        !['page', 'limit', 'sort', 'fields', 'keyword', 'from', 'to'].includes(
+          key,
+        ) &&
+        !FILTER_KEY.test(key)
       ) {
         dynamicFilters[key] = query[key];
       }
@@ -156,7 +149,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
   }
 
   private static toDate(value: unknown, param: string): UtcDate | undefined {
-    if (value === undefined || value === '') {
+    if (value === undefined) {
       return undefined;
     }
     const date = typeof value === 'string' ? parseUtcDate(value) : null;
@@ -178,12 +171,21 @@ export class ApiFeatures<T extends ObjectLiteral> {
     );
   }
 
-  private static toPositiveInt(value: unknown): number | undefined {
-    if (typeof value !== 'string' && typeof value !== 'number') {
+  private static toPositiveInt(
+    value: unknown,
+    param: string,
+    max: number,
+  ): number | undefined {
+    if (value === undefined) {
       return undefined;
     }
-    const parsed = parseInt(String(value), 10);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+    const parsed = toDigitsNumber(value);
+    if (!(parsed >= 1 && parsed <= max)) {
+      throw new BadRequestException(
+        t('errors.query.invalidValue', { args: { field: param } }),
+      );
+    }
+    return parsed;
   }
 
   private toSnakeCase(str: string): string {
@@ -231,6 +233,10 @@ export class ApiFeatures<T extends ObjectLiteral> {
       typeof column.type === 'string'
         ? column.type.toLowerCase()
         : column.type.name.toLowerCase();
+
+    if (text === '') {
+      throw this.invalidValue(column);
+    }
 
     if (column.enum) {
       if (!column.enum.map(String).includes(text)) {
@@ -281,7 +287,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
       ].includes(type)
     ) {
       const parsed = Number(text);
-      if (text === '' || !Number.isFinite(parsed)) {
+      if (!Number.isFinite(parsed)) {
         throw this.invalidValue(column);
       }
       return parsed;
@@ -339,6 +345,8 @@ export class ApiFeatures<T extends ObjectLiteral> {
       this.queryString.searchFields &&
       this.queryString.searchFields.length > 0
     ) {
+      // %, _ and \ stand for themselves, not for LIKE wildcards.
+      const keyword = `%${this.queryString.keyword.replace(/[\\%_]/g, '\\$&')}%`;
       this.queryBuilder.andWhere(
         new Brackets((qb) => {
           this.queryString.searchFields!.forEach((field, index) => {
@@ -348,13 +356,9 @@ export class ApiFeatures<T extends ObjectLiteral> {
             }
             const condition = `LOWER(${snakeField}) LIKE LOWER(:keyword${index})`;
             if (index === 0) {
-              qb.where(condition, {
-                [`keyword${index}`]: `%${this.queryString.keyword}%`,
-              });
+              qb.where(condition, { [`keyword${index}`]: keyword });
             } else {
-              qb.orWhere(condition, {
-                [`keyword${index}`]: `%${this.queryString.keyword}%`,
-              });
+              qb.orWhere(condition, { [`keyword${index}`]: keyword });
             }
           });
         }),
@@ -367,10 +371,6 @@ export class ApiFeatures<T extends ObjectLiteral> {
     const filterFields = Object.create(null) as Record<string, unknown>;
 
     Object.keys(this.queryString).forEach((key) => {
-      if (key.includes('[') || key.includes(']')) {
-        return;
-      }
-
       if (
         !this.excludedFields.includes(key) &&
         this.queryString[key] !== undefined
@@ -558,6 +558,11 @@ export class ApiFeatures<T extends ObjectLiteral> {
       }
     } else {
       this.queryBuilder.orderBy(this.columnPath(defaultSort), 'DESC');
+    }
+    // Rows with equal sort values need one fixed order, or a page could repeat or skip them.
+    const id = this.columnPath('id');
+    if (!(id in this.queryBuilder.expressionMap.orderBys)) {
+      this.queryBuilder.addOrderBy(id, 'ASC');
     }
     return this;
   }

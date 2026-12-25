@@ -92,6 +92,86 @@ describe('Input the database cannot store (e2e)', () => {
       .expect(400);
   });
 
+  describe('a NUL character', () => {
+    const NUL = '\u0000';
+    const http = () => request(ctx.app.getHttpServer());
+
+    it.each<[string, () => request.Test]>([
+      [
+        'a password that is only hashed',
+        () =>
+          http()
+            .post('/api/v1/auth/log-in')
+            .send({ email: user.email, password: `Passw0rd${NUL}` }),
+      ],
+      [
+        'a refresh token',
+        () => http().post('/api/v1/auth/refresh').send({ refreshToken: NUL }),
+      ],
+      [
+        'a nested value',
+        () =>
+          send('post', '/notifications', {
+            title: 'T',
+            message: 'M',
+            toUser: [`${user.id}${NUL}`],
+          }),
+      ],
+      ['a field name', () => send('patch', '/profile/me', { [NUL]: 'x' })],
+      [
+        'a form field',
+        () =>
+          http()
+            .post('/api/v1/auth/log-in')
+            .type('form')
+            .send('email=a%00@b.test&password=x'),
+      ],
+      [
+        'a path',
+        () => http().get('/api/v1/outbox/dead-letters/a%00b').set(auth),
+      ],
+      [
+        'a query of a route that reads none',
+        () => http().get('/api/v1/profile/me?x=%00').set(auth),
+      ],
+      ...[
+        '/companies?keyword=%00',
+        '/companies?filters[name][eq]=a%00',
+        '/companies?%00=1',
+        '/notifications?module=%00',
+        '/outbox/dead-letters?topic=%00',
+      ].map((path): [string, () => request.Test] => [
+        path,
+        () => http().get(`/api/v1${path}`).set(auth),
+      ]),
+    ])('is refused in %s', async (_label, call) => {
+      const res = await call().expect(400);
+      expect((res.body as { message: string }).message).toBe('Bad Request');
+    });
+
+    it('is not mistaken for its escaped spelling', async () => {
+      const city = 'a\\u0000%00';
+      const res = await send('patch', `/companies/${company.id}`, {
+        city,
+      }).expect(200);
+      expect((res.body as { data: { city: string } }).data.city).toBe(city);
+      await http()
+        .get('/api/v1/companies?keyword=a%2500b')
+        .set(auth)
+        .expect(200);
+    });
+
+    it('is found in a body nested deeper than the call stack', async () => {
+      const depth = 45_000;
+      await http()
+        .patch('/api/v1/profile/me')
+        .set(auth)
+        .type('json')
+        .send(`{"a":${'['.repeat(depth)}"\\u0000"${']'.repeat(depth)}}`)
+        .expect(400);
+    });
+  });
+
   it('stores the position sent with a role update', async () => {
     const update = (body: object) =>
       send('patch', `/admin-dashboard/${user.id}`, body).expect(200);

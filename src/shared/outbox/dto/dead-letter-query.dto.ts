@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsInt,
   IsOptional,
@@ -7,23 +7,32 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { MAX_PAGE } from '../../../common/dto/pagination.dto.js';
+import {
+  MAX_PAGE,
+  toDigitsNumber,
+} from '../../../common/dto/pagination.dto.js';
+import { AsSent } from '../../../common/utils/as-sent.util.js';
+import { IsNotBlank } from '../../../common/utils/is-not-blank.util.js';
 
 export class DeadLetterQueryDto {
   @IsOptional()
+  @AsSent()
   @IsString()
+  @IsNotBlank()
   @MaxLength(100)
   topic?: string;
 
   @IsOptional()
-  @Type(() => Number)
+  @AsSent()
+  @Transform(({ value }) => toDigitsNumber(value))
   @IsInt()
   @Min(1)
   @Max(MAX_PAGE)
   page: number = 1;
 
   @IsOptional()
-  @Type(() => Number)
+  @AsSent()
+  @Transform(({ value }) => toDigitsNumber(value))
   @IsInt()
   @Min(1)
   @Max(100)

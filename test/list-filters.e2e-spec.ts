@@ -1,11 +1,13 @@
 import request from 'supertest';
 import { User } from '../src/modules/identity/entities/user.entity.js';
+import { CacheService } from '../src/shared/cache/cache.service.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import {
   createCompany,
   createE2eApp,
   createUser,
   E2eContext,
+  resetRateLimits,
   superAdminFor,
   tokensFor,
 } from './e2e-app.js';
@@ -48,6 +50,10 @@ describe('List filters (e2e)', () => {
     userA1 = await createUser(ctx, 'filters-a1', 'user', companyA.id);
     userA2 = await createUser(ctx, 'filters-a2', 'user', companyA.id);
     userB1 = await createUser(ctx, 'filters-b1', 'user', companyB.id);
+  });
+
+  beforeEach(async () => {
+    await resetRateLimits(ctx.app.get(CacheService));
   });
 
   afterAll(async () => {
@@ -296,6 +302,150 @@ describe('List filters (e2e)', () => {
         expect(messageOf(en.body)).toBe('from must not be after to');
         const ar = await list(path, pairs, 'ar').expect(400);
         expect(messageOf(ar.body)).toBe('يجب ألا يكون from بعد to');
+      }
+    });
+  });
+
+  // Every list of the API; dead letters have their own query, without sorting or search.
+  const sortedLists = () => [
+    '/companies',
+    `/companies/${companyA.id}/users`,
+    '/admin-dashboard',
+    '/notifications',
+  ];
+  const allLists = () => [...sortedLists(), '/outbox/dead-letters'];
+
+  describe('pages over equal sort values', () => {
+    const COUNT = 25;
+    const pagesOf = async (path: string, extra: [string, string][]) => {
+      const ids: string[] = [];
+      for (let page = 1; page <= COUNT / 5; page++) {
+        const res = await list(path, [
+          ['page', String(page)],
+          ['limit', '5'],
+          ...extra,
+        ]).expect(200);
+        ids.push(...(res.body as Listed).data.data.map((row) => row.id));
+      }
+      return ids;
+    };
+
+    it.each(['name', '-active', 'createdAt', undefined])(
+      'orders them by id with sort=%s',
+      async (sort) => {
+        const label = `ties-${sort ?? 'default'}`;
+        const own = await createCompany(ctx, label);
+        for (let i = 0; i < COUNT; i++) {
+          await createUser(ctx, `${label}-${i}`, 'user', own.id);
+        }
+        const users = ctx.dataSource.getRepository(User);
+        await users.update(
+          { companyId: own.id },
+          { name: label, createdAt: new Date('2026-01-01T00:00:00Z') },
+        );
+        const expected = (await users.findBy({ companyId: own.id }))
+          .map((user) => user.id)
+          .sort();
+
+        const extra: [string, string][] = sort ? [['sort', sort]] : [];
+        expect(await pagesOf(`/companies/${own.id}/users`, extra)).toEqual(
+          expected,
+        );
+        expect(
+          await pagesOf('/admin-dashboard', [...extra, ['companyId', own.id]]),
+        ).toEqual(expected);
+      },
+    );
+  });
+
+  describe('keyword', () => {
+    it.each(['%', '_', '\\', '.*', '[a-z]+', '^', '(', '|', '$', "'"])(
+      'searches for %s literally',
+      async (text) => {
+        const own = await createCompany(ctx, `keyword-${text}`);
+        const plain = await createUser(ctx, 'keyword-plain', 'user', own.id);
+        const special = await createUser(ctx, 'keyword-other', 'user', own.id);
+        await ctx.dataSource
+          .getRepository(User)
+          .update(special.id, { name: `a${text}b` });
+
+        const search = async (keyword: string) =>
+          idsOf(
+            (
+              await list(`/companies/${own.id}/users`, [
+                ['keyword', keyword],
+              ]).expect(200)
+            ).body,
+          );
+        expect(await search(text)).toEqual([special.id]);
+        expect(await search(`A${text}B`)).toEqual([special.id]);
+        expect(await search('plain')).toEqual([plain.id]);
+
+        await ctx.dataSource.getRepository(User).delete([plain.id, special.id]);
+      },
+    );
+  });
+
+  describe('input refused by every list', () => {
+    it.each([
+      ['an unknown field', [['unknownField', 'x']]],
+      ['an unknown field with brackets', [['filters[unknownField][eq]', 'x']]],
+      ['an unknown operator', [['filters[createdAt][like]', '2026-01-01']]],
+      ['a key without an operator', [['filters[createdAt]', '2026-01-01']]],
+      ['a key without a closing bracket', [['filters[createdAt][gte', '2026']]],
+      ['a key with a third bracket', [['filters[createdAt][gte][x]', '2026']]],
+      ['a bare filters key', [['filters', 'x']]],
+      ['an empty filters key', [['filters', '']]],
+      ['brackets after a field', [['createdAt[gte]', '2026-01-01']]],
+      ['an empty filter', [['filters[createdAt][gte]', '']]],
+      ['an empty from', [['from', '']]],
+      ['page 0', [['page', '0']]],
+      ['a negative page', [['page', '-1']]],
+      ['a fractional page', [['page', '1.5']]],
+      ['a page in another notation', [['page', '1e1']]],
+      ['a page that is not a number', [['page', 'abc']]],
+      ['an empty page', [['page', '']]],
+      [
+        'a repeated page',
+        [
+          ['page', '1'],
+          ['page', '2'],
+        ],
+      ],
+      ['limit 0', [['limit', '0']]],
+      ['limit 101', [['limit', '101']]],
+      ['a negative limit', [['limit', '-5']]],
+      ['a hexadecimal limit', [['limit', '0x10']]],
+      ['an empty limit', [['limit', '']]],
+    ] as [string, [string, string][]][])('%s', async (_label, pairs) => {
+      for (const path of allLists()) {
+        const res = await list(path, pairs);
+        expect(res.status, path).toBe(400);
+      }
+    });
+
+    it('an empty plain filter', async () => {
+      for (const [path, field] of [
+        ['/companies', 'city'],
+        ['/admin-dashboard', 'phone'],
+        [`/companies/${companyA.id}/users`, 'phone'],
+        ['/notifications', 'module'],
+        ['/notifications', 'status'],
+        ['/notifications', 'importance'],
+        ['/outbox/dead-letters', 'topic'],
+      ]) {
+        const res = await list(path, [[field, '']]);
+        expect(res.status, `${path} ${field}`).toBe(400);
+      }
+    });
+
+    it('but accepts the limits of the range', async () => {
+      for (const path of allLists()) {
+        await list(path, [
+          ['page', '1'],
+          ['limit', '1'],
+        ]).expect(200);
+        await list(path, [['limit', '100']]).expect(200);
       }
     });
   });

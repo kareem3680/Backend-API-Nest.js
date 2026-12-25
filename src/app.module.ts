@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { Module } from '@nestjs/common';
+import { Module, type MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -16,6 +16,7 @@ import { observeOptions } from './config/observe.config.js';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './i18n/i18n.constants.js';
 import { HttpThrottlerGuard } from './common/guards/http-throttler.guard.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { RejectNulMiddleware } from './common/middleware/reject-nul.middleware.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { DatabaseModule } from './shared/database/database.module.js';
@@ -124,4 +125,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RejectNulMiddleware).forRoutes('{*splat}');
+  }
+}
