@@ -29,7 +29,8 @@
                 "api",
                 "v1"
               ]
-            }
+            },
+            "description": "Public. Confirms the API is running."
           },
           "response": []
         }
@@ -148,18 +149,80 @@
       "name": "Identity",
       "item": [
         {
+          "name": "Log-In",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const { accessToken, refreshToken } = pm.response.json().data ?? {};",
+                  "",
+                  "if (accessToken) {",
+                  "  pm.environment.set(\"JWT\", accessToken);",
+                  "}",
+                  "",
+                  "if (refreshToken) {",
+                  "  pm.environment.set(\"REFRESH_TOKEN\", refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/auth/log-in",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "log-in"
+              ]
+            },
+            "description": "Starts a new session: other devices stay signed in. An optional `fcmToken` registers the device for push. After 10 wrong passwords for one email from one address in 15 minutes, answers 429 with `Retry-After`, even for the right password."
+          },
+          "response": []
+        },
+        {
           "name": "Refresh Access Token",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "let response = pm.response.json();",
-                  "let accessToken = response.data?.accessToken;",
-                  "pm.environment.set(\"JWT\", accessToken);",
+                  "const { accessToken, refreshToken } = pm.response.json().data ?? {};",
                   "",
-                  "let refreshToken = response.data?.refreshToken;",
-                  "if (refreshToken) pm.environment.set(\"REFRESH_TOKEN\", refreshToken);"
+                  "if (accessToken) {",
+                  "  pm.environment.set(\"JWT\", accessToken);",
+                  "}",
+                  "",
+                  "if (refreshToken) {",
+                  "  pm.environment.set(\"REFRESH_TOKEN\", refreshToken);",
+                  "}"
                 ],
                 "type": "text/javascript",
                 "packages": {},
@@ -251,107 +314,6 @@
           ]
         },
         {
-          "name": "Log-In",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let response = pm.response.json();\n\nlet accessToken =\n  response?.accessToken ||\n  response?.data?.accessToken ||\n  response?.data?.tokens?.accessToken;\n\nlet refreshToken =\n  response?.refreshToken ||\n  response?.data?.refreshToken ||\n  response?.data?.tokens?.refreshToken;\n\nif (accessToken) {\n  pm.environment.set(\"JWT\", accessToken);\n}\n\nif (refreshToken) {\n  pm.environment.set(\"REFRESH_TOKEN\", refreshToken);\n}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept-Language",
-                "value": "{{language}}",
-                "type": "text"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{MainHost}}/api/v1/auth/log-in",
-              "host": [
-                "{{MainHost}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "log-in"
-              ]
-            },
-            "description": "Starts a new session: other devices stay signed in. Tokens issued before the move to @nestjs/authentication are no longer accepted, so every user signs in again once after that deploy."
-          },
-          "response": []
-        },
-        {
-          "name": "Log-Out",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{JWT}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept-Language",
-                "value": "{{language}}",
-                "type": "text"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{MainHost}}/api/v1/auth/log-out",
-              "host": [
-                "{{MainHost}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "log-out"
-              ]
-            },
-            "description": "Ends every session of the signed-in user on all devices: all refresh tokens are revoked, the user's WebSocket connections are closed and their FCM tokens are cleared."
-          },
-          "response": []
-        },
-        {
           "name": "Get My Data",
           "request": {
             "auth": {
@@ -387,7 +349,8 @@
                 "profile",
                 "me"
               ]
-            }
+            },
+            "description": "The profile of the signed-in user. Dates are UTC."
           },
           "response": []
         },
@@ -418,7 +381,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"test\"\n}",
+              "raw": "{\n  \"name\": \"Sample Name\",\n  \"phone\": \"+11234567890\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -438,6 +401,57 @@
               ]
             },
             "description": "Updates `name`, `phone` and `profileImage`. The email is changed only through the three email-change requests below; sending `email` here answers 400."
+          },
+          "response": []
+        },
+        {
+          "name": "Register Push Device",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fcmToken\": \"{{fcmToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/profile/me/push-device",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "profile",
+                "me",
+                "push-device"
+              ]
+            },
+            "description": "Adds this device to the signed-in account for push notifications. The token moves from any other account that had it. Send it again after a password change or reset, a log-out, or when Firebase renews the token. 1 to 2048 bytes; 10 requests a minute."
           },
           "response": []
         },
@@ -468,7 +482,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"newEmail\": \"\",\n    \"currentPassword\": \"\"\n}",
+              "raw": "{\n  \"newEmail\": \"{{newEmail}}\",\n  \"currentPassword\": \"{{PASSWORD}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -488,7 +502,7 @@
                 "send-email-code"
               ]
             },
-            "description": "Emails a 6-digit code to `newEmail`, valid 10 minutes. Needs the current password; a new email already in use, or the current one, answers 400; emails are compared and stored trimmed and lowercased, so a change only in casing counts as the current one. A new request replaces the pending one; one every 2 minutes and 5 an hour, then 429."
+            "description": "Emails a 6-digit code to `newEmail`, valid 10 minutes. Needs the current password; a new email already in use, or the current one, answers 400; emails are compared and stored trimmed and lowercased, so a change only in casing counts as the current one. A new request replaces the pending one; one every 2 minutes and 5 an hour, then 429. Wrong passwords count toward the same limit as Change My Password."
           },
           "response": []
         },
@@ -536,7 +550,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"\"\n}",
+              "raw": "{\n  \"code\": \"{{emailCode}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -609,7 +623,22 @@
             },
             "description": "Moves the account to the verified address and returns the profile. The token works once. Pending reset codes end, a notice goes to the old address, and existing sessions stay signed in."
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const email = pm.response.json().data?.email;",
+                  "",
+                  "if (email) {",
+                  "  pm.environment.set(\"EMAIL\", email);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Change My Password",
@@ -618,17 +647,7 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "let response = pm.response.json();",
-                  "",
-                  "let accessToken =",
-                  "  response?.accessToken ||",
-                  "  response?.data?.accessToken ||",
-                  "  response?.data?.tokens?.accessToken;",
-                  "",
-                  "let refreshToken =",
-                  "  response?.refreshToken ||",
-                  "  response?.data?.refreshToken ||",
-                  "  response?.data?.tokens?.refreshToken;",
+                  "const { accessToken, refreshToken } = pm.response.json() ?? {};",
                   "",
                   "if (accessToken) {",
                   "  pm.environment.set(\"JWT\", accessToken);",
@@ -636,6 +655,10 @@
                   "",
                   "if (refreshToken) {",
                   "  pm.environment.set(\"REFRESH_TOKEN\", refreshToken);",
+                  "}",
+                  "",
+                  "if (accessToken) {",
+                  "  pm.environment.set(\"PASSWORD\", pm.variables.get(\"newPassword\"));",
                   "}"
                 ],
                 "type": "text/javascript",
@@ -669,7 +692,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"currentPassword\": \"\",\n    \"newPassword\": \"\",\n    \"newPasswordConfirm\": \"\"\n}",
+              "raw": "{\n  \"currentPassword\": \"{{PASSWORD}}\",\n  \"newPassword\": \"{{newPassword}}\",\n  \"newPasswordConfirm\": \"{{newPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -687,7 +710,57 @@
                 "update-password"
               ]
             },
-            "description": "Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed) and returns a new token pair."
+            "description": "Ends every other session of the user at once, removes the push devices and returns a new token pair. A wrong current password answers 401, and after 10 of them in 15 minutes 429 with `Retry-After`. Register the push device again afterwards."
+          },
+          "response": []
+        },
+        {
+          "name": "Log-Out",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{MainHost}}/api/v1/auth/log-out",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "log-out"
+              ]
+            },
+            "description": "Ends every session of the signed-in user on all devices at once: access and refresh tokens stop working, WebSocket connections close and push devices are removed."
           },
           "response": []
         }
@@ -698,19 +771,6 @@
       "item": [
         {
           "name": "Send Reset Code",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  ""
-                ],
-                "type": "text/javascript",
-                "packages": {},
-                "requests": {}
-              }
-            }
-          ],
           "request": {
             "method": "POST",
             "header": [
@@ -726,7 +786,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"\"\n}",
+              "raw": "{\n  \"email\": \"{{EMAIL}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -744,25 +804,13 @@
                 "forget-password",
                 "send-reset-code"
               ]
-            }
+            },
+            "description": "Public. Emails a 6-digit code, valid 10 minutes. The answer is the same for registered and unknown addresses."
           },
           "response": []
         },
         {
           "name": "Resend Reset Code",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  ""
-                ],
-                "type": "text/javascript",
-                "packages": {},
-                "requests": {}
-              }
-            }
-          ],
           "request": {
             "method": "POST",
             "header": [
@@ -778,7 +826,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"\"\n}",
+              "raw": "{\n  \"email\": \"{{EMAIL}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -796,7 +844,8 @@
                 "forget-password",
                 "resend-reset-code"
               ]
-            }
+            },
+            "description": "Public. Emails a new code while a request is pending: at most one every 2 minutes and 5 an hour. The answer never tells whether one was sent."
           },
           "response": []
         },
@@ -834,7 +883,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"\",\n    \"resetCode\": \"\"\n}",
+              "raw": "{\n  \"email\": \"{{EMAIL}}\",\n  \"resetCode\": \"{{resetCode}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -864,17 +913,7 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "let response = pm.response.json();",
-                  "",
-                  "let accessToken =",
-                  "  response?.accessToken ||",
-                  "  response?.data?.accessToken ||",
-                  "  response?.data?.tokens?.accessToken;",
-                  "",
-                  "let refreshToken =",
-                  "  response?.refreshToken ||",
-                  "  response?.data?.refreshToken ||",
-                  "  response?.data?.tokens?.refreshToken;",
+                  "const { accessToken, refreshToken } = pm.response.json() ?? {};",
                   "",
                   "if (accessToken) {",
                   "  pm.environment.set(\"JWT\", accessToken);",
@@ -882,6 +921,10 @@
                   "",
                   "if (refreshToken) {",
                   "  pm.environment.set(\"REFRESH_TOKEN\", refreshToken);",
+                  "}",
+                  "",
+                  "if (accessToken) {",
+                  "  pm.environment.set(\"PASSWORD\", pm.variables.get(\"newPassword\"));",
                   "}"
                 ],
                 "type": "text/javascript",
@@ -905,7 +948,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"\",\n    \"verificationToken\": \"{{resetToken}}\",\n    \"newPassword\": \"\",\n    \"confirmNewPassword\": \"\"\n}",
+              "raw": "{\n  \"email\": \"{{EMAIL}}\",\n  \"verificationToken\": \"{{resetToken}}\",\n  \"newPassword\": \"{{newPassword}}\",\n  \"confirmNewPassword\": \"{{newPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -924,7 +967,7 @@
                 "reset-password"
               ]
             },
-            "description": "Needs the `verificationToken` from Verify Reset Code for the same email; it works once. Ends every other session of the user (all refresh tokens are revoked and WebSocket connections closed), cancels any pending email change and returns a new token pair."
+            "description": "Needs the `verificationToken` from Verify Reset Code for the same email; it works once. Ends every other session at once, removes the push devices, cancels any pending email change and returns a new token pair."
           },
           "response": []
         }
@@ -941,7 +984,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"companyId\", id);\n}"
+                  "const id = pm.response.json().data?.id;",
+                  "",
+                  "if (id) {",
+                  "  pm.collectionVariables.set(\"companyId\", id);",
+                  "}"
                 ]
               }
             }
@@ -971,7 +1018,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"Creative Marketing Establishment\",\n    \"nameAr\": \"Creative Marketing Establishment\",\n    \"nameEn\": \"Creative Marketing Establishment\",\n    \"email\": \"info@creativemarketing.com\",\n    \"phone\": \"+201551234567\",\n    \"whatsapp\": \"+201551234567\",\n    \"commercialRegisterNumber\": \"1010234567\",\n    \"country\": \"Saudi Arabia\",\n    \"politicalManager\": \"Sarah Khalid Al-Wakeet\",\n    \"activityType\": \"Marketing\",\n    \"legalData\": \"License No. 98765, issued by Ministry of Commerce\",\n    \"taxNumber\": \"123456789\",\n    \"legalEntityName\": \"Creative Marketing Trading Establishment\",\n    \"city\": \"Jeddah\",\n    \"legalState\": \"active\"\n}",
+              "raw": "{\n  \"name\": \"Acme Trading {{$timestamp}}\",\n  \"nameAr\": \"أكمي للتجارة\",\n  \"nameEn\": \"Acme Trading\",\n  \"email\": \"info-{{$timestamp}}@acme.example\",\n  \"phone\": \"+11234567890\",\n  \"whatsapp\": \"+11234567890\",\n  \"commercialRegisterNumber\": \"CR-{{$timestamp}}\",\n  \"country\": \"Egypt\",\n  \"politicalManager\": \"Sample Manager\",\n  \"activityType\": \"Marketing\",\n  \"legalData\": \"License number 98765\",\n  \"taxNumber\": \"TAX-{{$timestamp}}\",\n  \"legalEntityName\": \"Acme LLC\",\n  \"city\": \"Cairo\",\n  \"legalState\": \"active\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -988,66 +1035,8 @@
                 "v1",
                 "companies"
               ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Create User In Company",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{JWT}}",
-                  "type": "string"
-                }
-              ]
             },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept-Language",
-                "value": "{{language}}",
-                "type": "text"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"Company User\",\n    \"email\": \"Company-User@test.com\",\n    \"profileImage\": \"profileImage.jpg\",\n    \"phone\": \"+201545800540\",\n    \"password\": \"Company01000\",\n    \"passwordConfirmation\": \"Company01000\",\n    \"position\": \"user\",\n    \"role\": \"user\",\n    \"companyId\": \"{{companyId}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{MainHost}}/api/v1/admin-dashboard",
-              "host": [
-                "{{MainHost}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "admin-dashboard"
-              ]
-            }
+            "description": "`name`, `email`, `commercialRegisterNumber` and `taxNumber` are unique: a value in use answers 400. `activityType`, `legalData` and `legalState` are optional. Saves `{{companyId}}`."
           },
           "response": []
         },
@@ -1089,56 +1078,45 @@
               "query": [
                 {
                   "key": "page",
-                  "value": "2",
+                  "value": "1",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "10",
-                  "disabled": true
-                },
-                {
-                  "key": "from",
-                  "value": "2024-01-01",
-                  "disabled": true
-                },
-                {
-                  "key": "to",
-                  "value": "2024-12-31",
+                  "description": "At most 100",
                   "disabled": true
                 },
                 {
                   "key": "sort",
                   "value": "-createdAt",
+                  "description": "- sorts descending",
                   "disabled": true
                 },
                 {
                   "key": "keyword",
-                  "value": "marketing",
+                  "value": "sample",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01",
+                  "description": "Creation date. A date without a time is the whole UTC day",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
                   "disabled": true
                 },
                 {
                   "key": "active",
                   "value": "true",
                   "disabled": true
-                },
-                {
-                  "key": "fields",
-                  "value": "city",
-                  "disabled": true
-                },
-                {
-                  "key": "country",
-                  "value": "Saudi%20Arabia",
-                  "disabled": true
-                },
-                {
-                  "key": "pricePerMile[gte]",
-                  "value": "0.1",
-                  "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
           },
           "response": []
         },
@@ -1169,7 +1147,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\"\n}",
+              "raw": "{\n  \"city\": \"Alexandria\",\n  \"legalState\": \"active\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1187,47 +1165,8 @@
                 "companies",
                 "{{companyId}}"
               ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Delete Company (Hard Delete)",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{JWT}}",
-                  "type": "string"
-                }
-              ]
             },
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Accept-Language",
-                "value": "{{language}}",
-                "type": "text"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
-              "host": [
-                "{{MainHost}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "companies",
-                "{{companyId}}"
-              ]
-            }
+            "description": "Send only the fields to change, plus `companyImage` if needed."
           },
           "response": []
         },
@@ -1267,7 +1206,8 @@
                 "companies",
                 "{{companyId}}"
               ]
-            }
+            },
+            "description": "One company by `{{companyId}}`."
           },
           "response": []
         },
@@ -1308,7 +1248,8 @@
                 "deactivate",
                 "{{companyId}}"
               ]
-            }
+            },
+            "description": "Suspends the company: its users are signed out at once and cannot sign in. Answers 400 when already inactive."
           },
           "response": []
         },
@@ -1349,7 +1290,8 @@
                 "activate",
                 "{{companyId}}"
               ]
-            }
+            },
+            "description": "Lets the active users of the company sign in again. Answers 400 when already active."
           },
           "response": []
         },
@@ -1392,62 +1334,87 @@
               ],
               "query": [
                 {
-                  "key": "sort",
-                  "value": "-jobId",
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "At most 100",
                   "disabled": true
                 },
                 {
                   "key": "sort",
-                  "value": "jobId",
+                  "value": "-createdAt",
+                  "description": "- sorts descending",
                   "disabled": true
                 },
                 {
-                  "key": "fields",
-                  "value": "name phone",
+                  "key": "keyword",
+                  "value": "sample",
                   "disabled": true
                 },
                 {
                   "key": "from",
-                  "value": "2025-11-01",
+                  "value": "2026-01-01",
+                  "description": "Creation date. A date without a time is the whole UTC day",
                   "disabled": true
                 },
                 {
                   "key": "to",
-                  "value": "2025-12-01",
-                  "disabled": true
-                },
-                {
-                  "key": "jobId[lte]",
-                  "value": "200",
-                  "disabled": true
-                },
-                {
-                  "key": "jobId[gte]",
-                  "value": "120",
+                  "value": "2026-12-31",
                   "disabled": true
                 },
                 {
                   "key": "active",
                   "value": "true",
                   "disabled": true
-                },
-                {
-                  "key": "keyword",
-                  "value": "Flutter",
-                  "disabled": true
-                },
-                {
-                  "key": "limit",
-                  "value": "10",
-                  "disabled": true
-                },
-                {
-                  "key": "page",
-                  "value": "1",
-                  "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Company (Hard Delete)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{JWT}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{MainHost}}/api/v1/companies/{{companyId}}",
+              "host": [
+                "{{MainHost}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}"
+              ]
+            },
+            "description": "Permanently deletes the company with its users and notifications."
           },
           "response": []
         }
@@ -1464,7 +1431,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"userId\", id);\n}"
+                  "const id = pm.response.json().data?.id;",
+                  "",
+                  "if (id) {",
+                  "  pm.collectionVariables.set(\"userId\", id);",
+                  "}"
                 ]
               }
             }
@@ -1494,7 +1465,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"Sample User\",\n    \"email\": \"sample.user@example.com\",\n    \"phone\": \"+201000000000\",\n    \"password\": \"SamplePass1\",\n    \"passwordConfirmation\": \"SamplePass1\",\n    \"position\": \"Accountant\",\n    \"role\": \"user\",\n    \"companyId\": \"{{companyId}}\"\n}",
+              "raw": "{\n  \"name\": \"Sample User\",\n  \"email\": \"sample.user.{{$timestamp}}@example.com\",\n  \"phone\": \"+11234567891\",\n  \"password\": \"SamplePass1\",\n  \"passwordConfirmation\": \"SamplePass1\",\n  \"position\": \"Accountant\",\n  \"role\": \"user\",\n  \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1511,7 +1482,8 @@
                 "v1",
                 "admin-dashboard"
               ]
-            }
+            },
+            "description": "Creates a `user` in `companyId`, or an `admin` without a company (super-admin only). A welcome email is sent. Saves `{{userId}}`."
           },
           "response": []
         },
@@ -1552,57 +1524,46 @@
               ],
               "query": [
                 {
-                  "key": "sort",
-                  "value": "-jobId",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "jobId",
-                  "disabled": true
-                },
-                {
-                  "key": "from",
-                  "value": "2025-11-01",
-                  "disabled": true
-                },
-                {
-                  "key": "to",
-                  "value": "2025-12-01",
-                  "disabled": true
-                },
-                {
-                  "key": "jobId[gte]",
-                  "value": "120",
-                  "disabled": true
-                },
-                {
-                  "key": "jobId",
-                  "value": "10",
-                  "disabled": true
-                },
-                {
-                  "key": "keyword",
-                  "value": "o",
-                  "disabled": true
-                },
-                {
-                  "key": "limit",
-                  "value": "10",
-                  "disabled": true
-                },
-                {
                   "key": "page",
                   "value": "1",
                   "disabled": true
                 },
                 {
-                  "key": "filters[jobId][gte]",
-                  "value": "13",
+                  "key": "limit",
+                  "value": "10",
+                  "description": "At most 100",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "-createdAt",
+                  "description": "- sorts descending",
+                  "disabled": true
+                },
+                {
+                  "key": "keyword",
+                  "value": "sample",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01",
+                  "description": "Creation date. A date without a time is the whole UTC day",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "disabled": true
+                },
+                {
+                  "key": "role",
+                  "value": "user",
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Paged list. Enable the query parameters to page, sort, search and filter; any field works as a filter, also as `filters[field][operator]` with gte, gt, lte, lt, eq, ne, in or nin."
           },
           "response": []
         },
@@ -1642,7 +1603,8 @@
                 "admin-dashboard",
                 "{{userId}}"
               ]
-            }
+            },
+            "description": "One user by `{{userId}}`."
           },
           "response": []
         },
@@ -1673,7 +1635,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"role\": \"user\"\n}",
+              "raw": "{\n  \"role\": \"user\",\n  \"position\": \"Senior accountant\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1692,7 +1654,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Body: `role`, plus `companyId` only when an admin becomes a `user`: the account joins that company (it must be active) and gets the next job id. A user promoted to `admin` leaves its company. Sending `companyId` for any other change, or leaving it out when it is needed, answers 400. A role change closes the user's WebSocket connections so they rejoin the right rooms."
+            "description": "Body: `role`, an optional `position`, plus `companyId` only when an admin becomes a `user`: the account joins that company (it must be active) and gets the next job id. A user promoted to `admin` leaves its company. Sending `companyId` for any other change, or leaving it out when it is needed, answers 400. A role change closes the user's WebSocket connections so they rejoin the right rooms."
           },
           "response": []
         },
@@ -1733,7 +1695,8 @@
                 "deactivate",
                 "{{userId}}"
               ]
-            }
+            },
+            "description": "Signs the user out at once, removes their push devices and blocks sign-in."
           },
           "response": []
         },
@@ -1774,7 +1737,8 @@
                 "activate",
                 "{{userId}}"
               ]
-            }
+            },
+            "description": "Lets the user sign in again. Earlier sessions stay ended."
           },
           "response": []
         }
@@ -1791,7 +1755,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                  "const id = pm.response.json().data?.id;",
+                  "",
+                  "if (id) {",
+                  "  pm.collectionVariables.set(\"notificationId\", id);",
+                  "}"
                 ]
               }
             }
@@ -1838,7 +1806,8 @@
                 "v1",
                 "notifications"
               ]
-            }
+            },
+            "description": "Saves a notification without delivering it. `toRole` needs `companyId`. Saves `{{notificationId}}`."
           },
           "response": []
         },
@@ -1850,7 +1819,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "let response = pm.response.json();\n\nlet id = response?.data?.id ?? response?.id;\n\nif (id) {\n  pm.collectionVariables.set(\"notificationId\", id);\n}"
+                  "const id = pm.response.json().data?.id;",
+                  "",
+                  "if (id) {",
+                  "  pm.collectionVariables.set(\"notificationId\", id);",
+                  "}"
                 ]
               }
             }
@@ -1898,7 +1871,8 @@
                 "notifications",
                 "send"
               ]
-            }
+            },
+            "description": "Saves a notification and delivers it by socket and push in the background. Saves `{{notificationId}}`."
           },
           "response": []
         },
@@ -1939,62 +1913,57 @@
               ],
               "query": [
                 {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "At most 100",
+                  "disabled": true
+                },
+                {
                   "key": "sort",
                   "value": "-createdAt",
+                  "description": "- sorts descending",
                   "disabled": true
                 },
                 {
-                  "key": "sort",
-                  "value": "createdAt",
-                  "disabled": true
-                },
-                {
-                  "key": "fields",
-                  "value": "message,module",
+                  "key": "keyword",
+                  "value": "sample",
                   "disabled": true
                 },
                 {
                   "key": "from",
-                  "value": "2025-11-01",
+                  "value": "2026-01-01",
+                  "description": "Creation date. A date without a time is the whole UTC day",
                   "disabled": true
                 },
                 {
                   "key": "to",
-                  "value": "2025-12-01",
+                  "value": "2026-12-31",
                   "disabled": true
                 },
                 {
                   "key": "status",
                   "value": "unread",
+                  "description": "read or unread",
+                  "disabled": true
+                },
+                {
+                  "key": "importance",
+                  "value": "low",
                   "disabled": true
                 },
                 {
                   "key": "module",
                   "value": "system",
                   "disabled": true
-                },
-                {
-                  "key": "importance",
-                  "value": "high",
-                  "disabled": true
-                },
-                {
-                  "key": "keyword",
-                  "value": "United States",
-                  "disabled": true
-                },
-                {
-                  "key": "limit",
-                  "value": "10",
-                  "disabled": true
-                },
-                {
-                  "key": "page",
-                  "value": "1",
-                  "disabled": true
                 }
               ]
-            }
+            },
+            "description": "The notifications of the signed-in user, newest first."
           },
           "response": []
         },
@@ -2082,7 +2051,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "How many of your notifications are unread."
           },
           "response": []
         },
@@ -2122,7 +2092,8 @@
                 "notifications",
                 "mark-all"
               ]
-            }
+            },
+            "description": "Marks all your notifications as read; `modifiedCount` tells how many changed."
           },
           "response": []
         },
@@ -2163,7 +2134,8 @@
                 "mark",
                 "{{notificationId}}"
               ]
-            }
+            },
+            "description": "Marks one of your notifications as read. One that is not yours answers 404. Over Socket.io, send `notificationRead` with `{ \"notificationId\" }`."
           },
           "response": []
         }
@@ -2236,10 +2208,12 @@
                 {
                   "key": "limit",
                   "value": "10",
+                  "description": "At most 100",
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Background messages that failed for good, newest first. Saves the first id as `{{deadLetterId}}`."
           },
           "response": []
         },
@@ -2280,7 +2254,8 @@
                 "dead-letters",
                 "{{deadLetterId}}"
               ]
-            }
+            },
+            "description": "One failed message with its attempts."
           },
           "response": []
         },
@@ -2322,7 +2297,8 @@
                 "{{deadLetterId}}",
                 "requeue"
               ]
-            }
+            },
+            "description": "Sends the message back for processing."
           },
           "response": []
         }
@@ -2358,6 +2334,31 @@
     {
       "key": "emailChangeToken",
       "value": ""
+    },
+    {
+      "key": "newEmail",
+      "value": "new.address@example.com",
+      "description": "New address for Send Email Change Code."
+    },
+    {
+      "key": "newPassword",
+      "value": "",
+      "description": "New password for Change My Password and Reset Password: 8 to 128 characters with a letter and a number. A successful request saves it as PASSWORD."
+    },
+    {
+      "key": "emailCode",
+      "value": "",
+      "description": "6-digit code from the email-change email."
+    },
+    {
+      "key": "resetCode",
+      "value": "",
+      "description": "6-digit code from the password-reset email."
+    },
+    {
+      "key": "fcmToken",
+      "value": "",
+      "description": "Firebase Cloud Messaging token of the device."
     }
   ]
 }
