@@ -1,3 +1,4 @@
+import './config/load-env.js';
 import { NestFactory } from '@nestjs/core';
 import { SeedModule } from './database/seeds/seed.module.js';
 import { SuperAdminSeeder } from './database/seeds/super-admin.seeder.js';
