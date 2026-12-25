@@ -3,6 +3,12 @@ import request from 'supertest';
 import { io, Socket } from 'socket.io-client';
 import { PasswordHasher } from '@nestjs/authentication';
 import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
+import { SocketGateway } from '../src/shared/socket/socket.gateway.js';
+import {
+  getRoleRoom,
+  getUserRoom,
+} from '../src/shared/socket/helpers/socket.room-helper.js';
+import { JwtAuth } from '../src/modules/identity/auth/providers/jwt-auth.provider.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { VerificationCode } from '../src/modules/identity/entities/verification-code.entity.js';
@@ -743,6 +749,228 @@ describe('Verification tokens (e2e)', () => {
         await refresh(after.refreshToken).expect(201);
       },
     );
+
+    // Holds the next password check right after it verified, until `release` is called.
+    const holdNextPasswordCheck = () => {
+      const hasher = ctx.app.get(PasswordHasher, { strict: false });
+      const verify = hasher.verify.bind(hasher);
+      let checked!: () => void;
+      const passwordChecked = new Promise<void>((r) => (checked = r));
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      const spy = vi
+        .spyOn(hasher, 'verify')
+        .mockImplementationOnce(async (password, hash) => {
+          const valid = await verify(password, hash);
+          checked();
+          await released;
+          return valid;
+        });
+      return {
+        passwordChecked,
+        release,
+        restore: () => {
+          release();
+          spy.mockRestore();
+        },
+      };
+    };
+    const changePassword = (
+      accessToken: string,
+      currentPassword: string,
+      newPassword: string,
+    ) =>
+      http().patch(api('/update-password')).set(bearer(accessToken)).send({
+        currentPassword,
+        newPassword,
+        newPasswordConfirm: newPassword,
+      });
+    const commitPassword = async (
+      kind: 'change' | 'reset',
+      user: User,
+      accessToken: string,
+      verificationToken?: string,
+    ): Promise<Tokens> =>
+      kind === 'change'
+        ? ((
+            await changePassword(
+              accessToken,
+              'Passw0rd',
+              'Changed-Passw0rd',
+            ).expect(200)
+          ).body as Tokens)
+        : ((await resetPassword(user, verificationToken!).expect(200))
+            .body as Tokens);
+    const storedPassword = (user: User) =>
+      ctx.dataSource.query(
+        `SELECT password, changed_password_at FROM users WHERE id = $1`,
+        [user.id],
+      ) as Promise<{ password: string; changed_password_at: Date | null }[]>;
+    const pendingCodes = async (user: User) =>
+      (
+        (await ctx.dataSource.query(
+          `SELECT count(*)::int AS n FROM verification_codes WHERE user_id = $1`,
+          [user.id],
+        )) as { n: number }[]
+      )[0].n;
+
+    it.each(['reset', 'change'] as const)(
+      'refuses a password change that verified a password replaced by a concurrent %s, and writes nothing',
+      async (kind) => {
+        const { user } = await account(`late-change-${kind}`);
+        const before = await session(user.email!);
+        const verificationToken =
+          kind === 'reset' ? await resetToken(user) : undefined;
+        const hold = holdNextPasswordCheck();
+
+        let late!: request.Response;
+        let first!: Tokens;
+        try {
+          const lateChange = changePassword(
+            before.accessToken,
+            'Passw0rd',
+            'Late-Passw0rd',
+          ).then((res) => res);
+          await hold.passwordChecked;
+          first = await commitPassword(
+            kind,
+            user,
+            before.accessToken,
+            verificationToken,
+          );
+          // State the late change must leave alone: a device, a pending code and the new session.
+          await http()
+            .post(api('/auth/log-in'))
+            .send({
+              email: user.email,
+              password: 'Changed-Passw0rd',
+              fcmToken: `device-${user.id}`,
+            })
+            .expect(201);
+          await ctx.dataSource.query(
+            `UPDATE verification_requests SET requested_at = requested_at - interval '3 minutes' WHERE user_id = $1`,
+            [user.id],
+          );
+          await resetRateLimits(ctx.app.get(CacheService));
+          await http()
+            .post(api('/forget-password/send-reset-code'))
+            .send({ email: user.email })
+            .expect(201);
+          const stored = await storedPassword(user);
+
+          hold.release();
+          late = await lateChange;
+
+          expect(late.status).toBe(401);
+          expect(late.body).not.toHaveProperty('accessToken');
+          expect(await storedPassword(user)).toEqual(stored);
+          expect(await fcmTokensOf(ctx, user.id)).toEqual([
+            `device-${user.id}`,
+          ]);
+          expect(await pendingCodes(user)).toBe(1);
+        } finally {
+          hold.restore();
+        }
+
+        await me(first.accessToken).expect(200);
+        await refresh(first.refreshToken).expect(201);
+        await logIn(user.email!).expect(401);
+        await logIn(user.email!, 'Late-Passw0rd').expect(401);
+        await logIn(user.email!, 'Changed-Passw0rd').expect(201);
+        const wrong = await changePassword(
+          first.accessToken,
+          'Wrong-Passw0rd',
+          'Other-Passw0rd',
+        ).expect(401);
+        expect((late.body as { message: string }).message).toBe(
+          (wrong.body as { message: string }).message,
+        );
+      },
+    );
+
+    it.each([
+      ['change', 'after'],
+      ['change', 'before'],
+      ['reset', 'after'],
+      ['reset', 'before'],
+    ] as const)(
+      'registers no device for a log-in that checked the old password, when a password %s commits %s the log-in tries',
+      async (kind, order) => {
+        const { user, auth } = await account(`device-race-${kind}-${order}`);
+        const accessToken = auth.Authorization.slice('Bearer '.length);
+        const verificationToken =
+          kind === 'reset' ? await resetToken(user) : undefined;
+        const verification = ctx.app.get(VerificationService);
+        const invalidateAll = verification.invalidateAll.bind(verification);
+        let txHeld!: () => void;
+        const changeUncommitted = new Promise<void>((r) => (txHeld = r));
+        let commit!: () => void;
+        const committed = new Promise<void>((r) => (commit = r));
+        const hold = holdNextPasswordCheck();
+        // 'before': the change has removed the devices but not committed when the log-in goes on.
+        const txSpy =
+          order === 'before'
+            ? vi
+                .spyOn(verification, 'invalidateAll')
+                .mockImplementationOnce(async (manager, userId) => {
+                  await invalidateAll(manager, userId);
+                  txHeld();
+                  await committed;
+                })
+            : undefined;
+
+        try {
+          const raced = http()
+            .post(api('/auth/log-in'))
+            .send({
+              email: user.email,
+              password: 'Passw0rd',
+              fcmToken: `raced-${user.id}`,
+            })
+            .then((res) => res);
+          await hold.passwordChecked;
+
+          if (order === 'after') {
+            await commitPassword(kind, user, accessToken, verificationToken);
+            hold.release();
+            expect((await raced).status).toBe(201);
+          } else {
+            const change = commitPassword(
+              kind,
+              user,
+              accessToken,
+              verificationToken,
+            );
+            await changeUncommitted;
+            hold.release();
+            // Without the version check the log-in stores its device here, before the commit.
+            await Promise.race([
+              raced,
+              new Promise((resolve) => setTimeout(resolve, 1000)),
+            ]);
+            commit();
+            await change;
+            expect((await raced).status).toBe(201);
+          }
+
+          expect(await fcmTokensOf(ctx, user.id)).toEqual([]);
+        } finally {
+          commit();
+          hold.restore();
+          txSpy?.mockRestore();
+        }
+
+        await http()
+          .post(api('/auth/log-in'))
+          .send({
+            email: user.email,
+            password: 'Changed-Passw0rd',
+            fcmToken: `phone-${user.id}`,
+          })
+          .expect(201);
+        expect(await fcmTokensOf(ctx, user.id)).toEqual([`phone-${user.id}`]);
+      },
+    );
   });
 
   describe('push devices', () => {
@@ -1276,6 +1504,162 @@ describe('Verification tokens (e2e)', () => {
       expectNoSecrets(JSON.stringify(rows), secrets);
       for (const body of errors) {
         expectNoSecrets(body, secrets);
+      }
+    });
+  });
+
+  // A handshake whose token was checked just before a change commits has not joined its rooms
+  // yet, so the change's disconnect cannot reach it.
+  describe('late socket handshakes', () => {
+    let rootAuth: Auth;
+    beforeAll(async () => {
+      rootAuth = bearer(
+        (await tokensFor(ctx, await superAdminFor(ctx))).accessToken,
+      );
+    });
+
+    const connect = (accessToken: string) =>
+      io(ctx.url.replace('[::1]', '127.0.0.1'), {
+        auth: { token: accessToken },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+    const socketsIn = async (room: string) =>
+      (await ctx.app.get(SocketGateway).server.in(room).fetchSockets()).length;
+    // Holds the next token check, the handshake's, after it accepted the token.
+    const holdNextHandshake = () => {
+      const provider = ctx.app.get(JwtAuth, { strict: false });
+      const validate = provider.validate.bind(provider);
+      let checked!: () => void;
+      const accepted = new Promise<void>((r) => (checked = r));
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      const spy = vi
+        .spyOn(provider, 'validate')
+        .mockImplementationOnce(async (claims) => {
+          const user = await validate(claims);
+          checked();
+          await released;
+          return user;
+        });
+      return {
+        accepted,
+        release,
+        restore: () => {
+          release();
+          spy.mockRestore();
+        },
+      };
+    };
+    const ok = (res: request.Response) => expect(res.status).toBeLessThan(300);
+
+    type Target = { user: User; accessToken: string; resetTok?: string };
+    it.each<[string, (target: Target) => Promise<unknown>]>([
+      [
+        'a password change',
+        ({ accessToken }) =>
+          http()
+            .patch(api('/update-password'))
+            .set(bearer(accessToken))
+            .send({
+              currentPassword: 'Passw0rd',
+              newPassword: 'Changed-Passw0rd',
+              newPasswordConfirm: 'Changed-Passw0rd',
+            })
+            .expect(200),
+      ],
+      [
+        'a password reset',
+        ({ user, resetTok }) => resetPassword(user, resetTok!).expect(200),
+      ],
+      [
+        'a deactivation',
+        ({ user }) =>
+          http()
+            .patch(api(`/admin-dashboard/deactivate/${user.id}`))
+            .set(rootAuth)
+            .expect(ok),
+      ],
+      [
+        'a company suspension',
+        ({ user }) =>
+          http()
+            .patch(api(`/companies/deactivate/${user.companyId}`))
+            .set(rootAuth)
+            .expect(ok),
+      ],
+      [
+        'a role change',
+        ({ user }) =>
+          http()
+            .patch(api(`/admin-dashboard/${user.id}`))
+            .set(rootAuth)
+            .send({ role: 'admin' })
+            .expect(ok),
+      ],
+    ])(
+      'does not keep a socket accepted just before %s',
+      async (event, commit) => {
+        const own = await createCompany(ctx, `late-socket-${++seq}`);
+        const user = await createUser(
+          ctx,
+          `late-socket-${seq}`,
+          'user',
+          own.id,
+        );
+        const { accessToken } = await tokensFor(ctx, user);
+        const resetTok =
+          event === 'a password reset' ? await resetToken(user) : undefined;
+        const hold = holdNextHandshake();
+        const socket = connect(accessToken);
+        const disconnected = new Promise<string>((resolve) =>
+          socket.on('disconnect', resolve),
+        );
+
+        try {
+          await hold.accepted;
+          await commit({ user, accessToken, resetTok });
+          // Lets the change's disconnect finish everywhere before the handshake goes on.
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          hold.release();
+
+          const outcome = await Promise.race([
+            disconnected,
+            new Promise((resolve) => setTimeout(resolve, 3000, 'still open')),
+          ]);
+          expect(outcome).toBe('io server disconnect');
+          expect(await socketsIn(getUserRoom(user.id))).toBe(0);
+          expect(await socketsIn(getRoleRoom('user', own.id))).toBe(0);
+        } finally {
+          hold.restore();
+          socket.close();
+        }
+      },
+    );
+
+    it('keeps a normal connection open, answering and in its rooms', async () => {
+      const { user } = await account('socket-normal');
+      const socket = connect((await tokensFor(ctx, user)).accessToken);
+      let disconnected = false;
+      socket.on('disconnect', () => (disconnected = true));
+      try {
+        await new Promise<void>((resolve, reject) => {
+          socket.on('connect', () => resolve());
+          socket.on('connect_error', reject);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const pong = new Promise<{ message: string }>((resolve) =>
+          socket.once(SOCKET_EVENTS.PONG, resolve),
+        );
+        socket.emit(SOCKET_EVENTS.PING);
+
+        expect((await pong).message).toBe('pong');
+        expect(disconnected).toBe(false);
+        expect(await socketsIn(getUserRoom(user.id))).toBe(1);
+        expect(await socketsIn(getRoleRoom('user', company.id))).toBe(1);
+      } finally {
+        socket.close();
       }
     });
   });

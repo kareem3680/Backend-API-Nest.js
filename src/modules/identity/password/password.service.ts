@@ -164,12 +164,24 @@ export class PasswordService {
       throw new UnauthorizedException(t('errors.password.currentInvalid'));
     }
 
-    user.password = await this.passwordHasher.hash(newPassword);
-    user.changedPasswordAt = new Date();
+    const verifiedHash = user.password;
+    const password = await this.passwordHasher.hash(newPassword);
+    const changedPasswordAt = new Date();
     await this.userRepository.manager.transaction(async (manager) => {
-      await manager.save(user);
+      // Only replaces the password just verified: a reset or change committed since then stays,
+      // and this change writes nothing, as if the current password were wrong.
+      const updated = await manager.update(
+        User,
+        { id: user.id, password: verifiedHash },
+        { password, changedPasswordAt },
+      );
+      if (updated.affected !== 1) {
+        throw new UnauthorizedException(t('errors.password.currentInvalid'));
+      }
       await this.endPasswordSessions(manager, user.id);
     });
+    user.password = password;
+    user.changedPasswordAt = changedPasswordAt;
 
     const tokens = await this.authService.reissueTokens(user);
     this.socketGateway.disconnectUser(user.id);

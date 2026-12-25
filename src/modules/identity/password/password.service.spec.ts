@@ -224,14 +224,35 @@ describe('PasswordService reset flow', () => {
 
   it('invalidates pending codes when the signed-in user changes the password', async () => {
     const user = addUser('a@example.com');
+    const verifiedHash = user.password;
 
     await service.updateMyPassword(user.id, 'old', 'newPass1', 'newPass1');
 
-    expect(manager.save).toHaveBeenCalledWith(user);
+    expect(manager.update).toHaveBeenCalledWith(
+      User,
+      { id: user.id, password: verifiedHash },
+      { password: expect.any(String), changedPasswordAt: expect.any(Date) },
+    );
+    expect(user.password).not.toBe(verifiedHash);
     expect(verification.invalidateAll).toHaveBeenCalledWith(manager, user.id);
     expect(manager.delete).toHaveBeenCalledWith(UserFcmToken, {
       userId: user.id,
     });
+  });
+
+  it('writes nothing and answers like a wrong password when the verified password was replaced meanwhile', async () => {
+    const user = addUser('a@example.com');
+    manager.update.mockResolvedValueOnce({ affected: 0 });
+
+    await expect(
+      service.updateMyPassword(user.id, 'old', 'newPass1', 'newPass1'),
+    ).rejects.toThrow(
+      new UnauthorizedException('errors.password.currentInvalid'),
+    );
+
+    expect(manager.delete).not.toHaveBeenCalled();
+    expect(verification.invalidateAll).not.toHaveBeenCalled();
+    expect(authService.reissueTokens).not.toHaveBeenCalled();
   });
 
   describe.each([

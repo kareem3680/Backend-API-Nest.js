@@ -94,7 +94,7 @@ export class SocketGateway
     return undefined;
   }
 
-  handleConnection(client: AuthenticatedSocket): void {
+  async handleConnection(client: AuthenticatedSocket): Promise<void> {
     const user = client.user;
     if (!user) {
       this.logger.warn(
@@ -128,18 +128,56 @@ export class SocketGateway
     });
 
     const userRoom = getUserRoom(user.id);
-    void client.join(userRoom);
+    await client.join(userRoom);
     this.logger.debug(`User ${user.id} joined room: ${userRoom}`);
 
     if (user.role && user.companyId) {
       const roleRoom = getRoleRoom(user.role, user.companyId);
-      void client.join(roleRoom);
+      await client.join(roleRoom);
       this.logger.debug(`User ${user.id} joined role room: ${roleRoom}`);
+    }
+
+    // A password change, deactivation, suspension or role change committed after the handshake
+    // was checked found no socket in these rooms to disconnect: check again now that it has joined.
+    if (!(await this.stillAllowed(client, user))) {
+      this.logger.warn(
+        'Connection closed: the session changed during the handshake',
+        {
+          userId: user.id,
+        },
+      );
+      client.disconnect(true);
+      return;
     }
 
     this.logger.info(
       `Client connected successfully: ${client.id}, User: ${user.id}`,
     );
+  }
+
+  private async stillAllowed(
+    client: AuthenticatedSocket,
+    joined: User,
+  ): Promise<boolean> {
+    try {
+      const result = await this.wsAuthenticator.authenticateConnection(
+        client,
+        undefined,
+        { required: false },
+      );
+      const current: unknown = result?.user;
+      return (
+        current instanceof User &&
+        current.role === joined.role &&
+        current.companyId === joined.companyId
+      );
+    } catch (err: unknown) {
+      this.logger.warn('Socket session check failed', {
+        userId: joined.id,
+        error: (err as Error).message,
+      });
+      return false;
+    }
   }
 
   handleDisconnect(client: AuthenticatedSocket): void {

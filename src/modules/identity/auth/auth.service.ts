@@ -82,10 +82,16 @@ export class AuthService {
     }
 
     if (loginDto.fcmToken) {
-      await this.usersRepository.assignFcmToken(
+      const registered = await this.usersRepository.assignFcmToken(
         validatedUser.id,
         loginDto.fcmToken,
+        passwordVersionOf(validatedUser),
       );
+      if (!registered) {
+        this.logger.warn('Device not registered: the password changed', {
+          userId: validatedUser.id,
+        });
+      }
     }
 
     const user = await this.usersRepository.findOne(validatedUser.id);

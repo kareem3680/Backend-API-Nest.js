@@ -16,6 +16,7 @@ import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.
 import { UserResponseDto } from '../dto/user-response.dto.js';
 import type { UserTokenInfo } from '../../../../shared/push/interfaces/push.interface.js';
 import type { UserRole } from '../../../../common/constants/index.js';
+import { passwordVersionOf } from '../../auth/session-validation.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
@@ -117,14 +118,35 @@ export class UsersRepository extends BaseRepository<User> {
     });
   }
 
-  /** Gives the device token to this user, taking it from any other account. */
-  async assignFcmToken(userId: string, token: string): Promise<void> {
-    await this.fcmTokens
-      .createQueryBuilder()
-      .insert()
-      .values({ token, userId })
-      .orUpdate(['user_id', 'created_at'], ['token'])
-      .execute();
+  /**
+   * Gives the device token to this user, taking it from any other account, only while the
+   * password version the sign-in verified is still current; false when it is not. The user row
+   * is share-locked: a password change in progress is waited for, and one that starts later
+   * waits until the device is stored, then removes it.
+   */
+  async assignFcmToken(
+    userId: string,
+    token: string,
+    passwordVersion: number,
+  ): Promise<boolean> {
+    return this.dataSource.transaction(async (manager) => {
+      const current = await manager.findOne(User, {
+        where: { id: userId },
+        select: { id: true, changedPasswordAt: true },
+        lock: { mode: 'pessimistic_read' },
+      });
+      if (!current || passwordVersionOf(current) !== passwordVersion) {
+        return false;
+      }
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(UserFcmToken)
+        .values({ token, userId })
+        .orUpdate(['user_id', 'created_at'], ['token'])
+        .execute();
+      return true;
+    });
   }
 
   async removeFcmTokens(userId: string, tokens: string[]): Promise<void> {
