@@ -16,6 +16,7 @@ import {
   type NotificationTargets,
 } from '../src/modules/notifications/repository/notifications.repository.js';
 import type { UserRole } from '../src/common/constants/index.js';
+import { postgresConnectionOptions } from '../src/config/database.config.js';
 
 export interface E2eContext {
   app: NestExpressApplication;
@@ -33,6 +34,10 @@ export async function createE2eApp(
   const mailbox = new InMemoryMailTransport();
   let app: NestExpressApplication;
   try {
+    if (!outboxPurged) {
+      await purgeUndeliveredOutbox();
+      outboxPurged = true;
+    }
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MailTransport)
       .useValue(mailbox)
@@ -56,6 +61,29 @@ export async function createE2eApp(
     mailbox,
     url: await app.getUrl(),
   };
+}
+
+// Vitest loads this module once per test file. Messages an earlier file left undelivered would
+// otherwise reach this file's mailbox, so its first app starts with an empty outbox.
+let outboxPurged = false;
+
+async function purgeUndeliveredOutbox(): Promise<void> {
+  const db = new DataSource({
+    ...postgresConnectionOptions((key) => process.env[key]),
+    entities: [],
+    migrationsRun: false,
+  });
+  await db.initialize();
+  try {
+    const [{ exists }] = (await db.query(
+      `SELECT to_regclass('nest_outbox.messages') IS NOT NULL AS exists`,
+    )) as { exists: boolean }[];
+    if (exists) {
+      await db.query(`DELETE FROM nest_outbox.messages`);
+    }
+  } finally {
+    await db.destroy();
+  }
 }
 
 // Rate-limit counters live in the shared Redis: each app starts with none, as one instance would.
