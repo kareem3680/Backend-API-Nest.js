@@ -17,7 +17,7 @@ The API is one NestJS 12 application (ESM, TypeScript 6). It keeps no session st
 | `src/i18n`                  | Message catalogs in English and Arabic                                                                 |
 | `test`                      | End-to-end tests                                                                                       |
 
-`src/main.ts` starts the app. `src/app.setup.ts` applies the HTTP setup shared with the e2e tests. `src/app.module.ts` is the root module.
+`src/main.ts` starts the app. Its first import, `src/config/load-env.ts`, loads `.env` and sets the time zone. `src/app.setup.ts` applies the HTTP setup shared with the e2e tests. `src/app.module.ts` is the root module.
 
 ### Identity module
 
@@ -80,12 +80,12 @@ Work that must follow a database change, such as emails and notification deliver
 
 ## Redis
 
-| Use                                           | While Redis is down                                                          |
-| --------------------------------------------- | ---------------------------------------------------------------------------- |
-| Cache of notification lists and unread counts | Requests read from the database, without waiting                             |
-| Rate-limit counters                           | Each instance counts in its own memory                                       |
-| Socket.io traffic between instances           | Each instance serves and disconnects its own sockets                         |
-| Wrong-attempt counters of one-time codes      | No code is checked; see [security.md](security.md#one-time-codes-and-tokens) |
+| Use                                           | While Redis is down                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| Cache of notification lists and unread counts | Requests read from the database, without waiting                       |
+| Rate-limit and password-attempt counters      | Each instance counts in its own memory                                 |
+| Socket.io traffic between instances           | Each instance serves and disconnects its own sockets                   |
+| Wrong-attempt counters of one-time codes      | No code is checked; see [secur.md](secur.md#one-time-codes-and-tokens) |
 
 - At startup the app waits up to `REDIS_CONNECT_TIMEOUT` (5000 ms by default) for the first connection, then starts anyway. The client reconnects in the background.
 - A Redis that stops answering costs each call at most 500 ms.

@@ -22,6 +22,12 @@ Actions that return no record answer with a `message`. The password and verifica
 
 Send the access token as `Authorization: Bearer <accessToken>`.
 
+## Dates and time zones
+
+Every date and time in a response is ISO 8601 in UTC and ends in `Z`. Clients convert it to the user's local time for display.
+
+In requests, a date and time may carry an offset (`2026-12-24T17:15:09+02:00`); without one it is read as UTC. A date without a time is the whole UTC day. To filter by a local day, send its start and end with the offset.
+
 ## Errors
 
 ```json
@@ -35,14 +41,14 @@ Send the access token as `Authorization: Bearer <accessToken>`.
 
 `status` is `fail` for `4xx` and `error` for `5xx`. Several validation errors are joined in one `message`, separated by commas.
 
-| Code  | Meaning                                                                                                    |
-| ----- | ---------------------------------------------------------------------------------------------------------- |
-| `400` | Invalid input, unknown field, value already in use, or an action that does not fit the record's state      |
-| `401` | Missing, invalid or expired token; wrong credentials; wrong code; deactivated account or suspended company |
-| `403` | Signed in, but without the permission                                                                      |
-| `404` | Record or route not found                                                                                  |
-| `429` | Too many requests. The [rate limiter](security.md#rate-limits) adds a `Retry-After` header                 |
-| `500` | Unexpected error. The message is generic outside development                                               |
+| Code  | Meaning                                                                                                                   |
+| ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| `400` | Invalid input, unknown field, value already in use, or an action that does not fit the record's state                     |
+| `401` | Missing, invalid or expired token; ended session; wrong credentials; wrong code; deactivated account or suspended company |
+| `403` | Signed in, but without the permission                                                                                     |
+| `404` | Record or route not found                                                                                                 |
+| `429` | Too many requests or wrong passwords. A [limit](secur.md#rate-limits) adds a `Retry-After` header in seconds              |
+| `500` | Unexpected error. The message is generic outside development                                                              |
 
 ## Languages
 
@@ -79,27 +85,28 @@ Lists return a page of records:
 
 `next` and `prev` appear only when that page exists.
 
-| Feature    | Example                                            | Notes                                                                 |
-| ---------- | -------------------------------------------------- | --------------------------------------------------------------------- |
-| Pages      | `?page=1&limit=10`                                 | Default 10 records, at most 100                                       |
-| Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default                         |
-| Fields     | `?fields=name,phone`                               | `id` is always included                                               |
-| Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message |
-| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date. ISO 8601 dates; `from` not after `to`           |
-| Filter     | `?active=true`                                     | Exact match on a field                                                |
-| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`, `in`, `nin`                     |
-| Lists      | `?filters[role][in]=user,admin`                    | `in` and `nin` take 1 to 50 values separated by commas                |
+| Feature    | Example                                            | Notes                                                                   |
+| ---------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| Pages      | `?page=1&limit=10`                                 | Default 10 records, at most 100                                         |
+| Sorting    | `?sort=-createdAt,name`                            | `-` sorts descending. Newest first by default                           |
+| Fields     | `?fields=name,phone`                               | `id` is always included                                                 |
+| Search     | `?keyword=john`                                    | Companies and users: name and email. Notifications: title and message   |
+| Date range | `?from=2026-01-01&to=2026-12-31`                   | On the creation date, both days included, in UTC. `from` not after `to` |
+| Filter     | `?active=true`                                     | Exact match on a field                                                  |
+| Operators  | `?filters[jobId][gte]=120&filters[jobId][lte]=200` | `gte`, `gt`, `lte`, `lt`, `eq`, `ne`, `in`, `nin`                       |
+| Lists      | `?filters[role][in]=user,admin`                    | `in` and `nin` take 1 to 50 values separated by commas                  |
 
 - Field names can be camelCase or snake_case. Unknown and secret fields answer `400`.
 - Each value must match its field: a UUID, one of the allowed values, `true` or `false`, a whole number in range, a number or a date. Anything else answers `400`.
-- An invalid `from` or `to`, or a `from` after `to`, answers `400`.
+- A date without a time covers the whole UTC day: `to=2026-12-31` includes all of 31 December, and `gt` starts the day after. Dates must be ISO 8601.
+- An invalid `from` or `to`, a `from` after `to`, or `sort`, `fields` or `keyword` sent twice answers `400`.
 - An unknown operator answers `400` with the supported ones. So does an operator sent twice for the same field, and an `in` or `nin` list that is empty, has an empty item or holds more than 50 values.
 - `GET /companies`, `GET /companies/{id}/users` and `GET /admin-dashboard` support everything above. A `limit` above 100 returns 100 records.
 - `GET /notifications` supports pages, sorting, fields, search and date range, plus `status`, `module` and `importance`. Other keys, and a `limit` above 100, answer `400`.
 
 ## Log-in and tokens
 
-`POST /auth/log-in`. `fcmToken` is optional and registers the device for push.
+`POST /auth/log-in`. `fcmToken` is optional and registers the device for push (1 to 2048 bytes).
 
 ```json
 {
@@ -147,7 +154,9 @@ Lists return a page of records:
 }
 ```
 
-`POST /auth/log-out` takes no body and signs the user out on all devices. The client discards its access token. [Sessions and tokens](security.md#sessions-and-tokens) has the full rules.
+After 10 wrong passwords in 15 minutes, log-in answers `429` with `Retry-After`, even for the right password. See [Password guessing](secur.md#password-guessing).
+
+`POST /auth/log-out` takes no body and signs the user out on all devices. Every access and refresh token stops working at once. [Sessions and tokens](secur.md#sessions-and-tokens) has the full rules.
 
 ## Password reset
 
@@ -190,11 +199,25 @@ Lists return a page of records:
 
    A wrong, used or expired token answers `400`.
 
-Limits and expiry rules are in [One-time codes and tokens](security.md#one-time-codes-and-tokens).
+Limits and expiry rules are in [One-time codes and tokens](secur.md#one-time-codes-and-tokens).
 
 ## Profile
 
 `GET /profile/me` returns the signed-in user. `PATCH /profile/me` accepts `name` (3 to 30 characters), `phone` and `profileImage`, all optional, and returns the updated profile. It refuses `email` with `400`.
+
+### Register a push device
+
+`PUT /profile/me/push-device` adds the device to the signed-in account:
+
+```json
+{ "fcmToken": "device-token" }
+```
+
+```json
+{ "status": "success", "message": "Push device registered successfully" }
+```
+
+Send it after a password change or reset, which removes the user's devices, and whenever Firebase renews the token. A session that has ended answers `401`.
 
 ### Change password
 
@@ -223,7 +246,7 @@ Limits and expiry rules are in [One-time codes and tokens](security.md#one-time-
 }
 ```
 
-A wrong current password answers `401`. Every earlier session ends, so use the returned tokens.
+A wrong current password answers `401`, and `429` with `Retry-After` after 10 of them in 15 minutes. Every earlier session ends and the push devices are removed, so use the returned tokens and register the device again.
 
 ### Change email
 
@@ -275,7 +298,7 @@ The response adds these fields to the ones sent:
 
 `PATCH /companies/{companyId}` accepts any of these fields, plus `companyImage`.
 
-`PATCH /companies/deactivate/{companyId}` sets `active` to `false`, and `activate` sets it to `true`. Neither changes `legalState`. Repeating either answers `400`. The effect on users is in [Suspended companies](security.md#suspended-companies-and-deactivated-users).
+`PATCH /companies/deactivate/{companyId}` sets `active` to `false`, and `activate` sets it to `true`. Neither changes `legalState`. Repeating either answers `400`. The effect on users is in [Suspended companies](secur.md#suspended-companies-and-deactivated-users).
 
 `DELETE /companies/{companyId}` permanently deletes the company with its users and notifications.
 
@@ -308,7 +331,11 @@ The response `data` has the same shape as `user` in the [log-in response](#log-i
 `PATCH /admin-dashboard/{userId}` changes the role:
 
 ```json
-{ "role": "user", "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9" }
+{
+  "role": "user",
+  "companyId": "345d4436-adc7-40b1-8f6a-f29ae60005a9",
+  "position": "Accountant"
+}
 ```
 
 | Change            | `companyId`                    | Result                                                  |
@@ -316,7 +343,7 @@ The response `data` has the same shape as `user` in the [log-in response](#log-i
 | `admin` to `user` | Required, of an active company | The account joins the company and gets its next `jobId` |
 | `user` to `admin` | Must be left out               | The account leaves its company and `jobId`              |
 
-Sending `companyId` for any other change, or leaving it out when it is needed, answers `400`.
+`position` is optional. Sending `companyId` for any other change, or leaving it out when it is needed, answers `400`.
 
 ## Notifications
 
@@ -401,7 +428,7 @@ How delivery works is in [Notification delivery](background-work.md#notification
 }
 ```
 
-`history` lists the failed attempts, oldest first. Times are in milliseconds since 1970.
+`history` lists the failed attempts, oldest first. Times here are in milliseconds since 1970, in UTC.
 
 `POST /outbox/dead-letters/{id}/requeue` returns `{ "requeued": 1 }`, or `404` for an unknown id.
 
@@ -431,34 +458,47 @@ const socket = io('http://localhost:8000', {
 
 An `Authorization: Bearer` header works too. Without `transports: ['websocket']`, a load balancer needs sticky sessions.
 
-| Event               | Direction        | Payload                                                               |
-| ------------------- | ---------------- | --------------------------------------------------------------------- |
-| `newNotification`   | Server to client | The notification, as in the response above                            |
-| `notificationRead`  | Server to client | `{ "notificationId" }`, after it is marked as read through the API    |
-| `notificationsRead` | Server to client | `{ "all": true }`, after all are marked as read through the API       |
-| `ping`              | Client to server | None. The server replies with `pong`                                  |
-| `pong`              | Server to client | `{ "message": "pong", "timestamp": 1798132512603 }`                   |
-| `exception`         | Server to client | `{ "status": "error", "code", "message", "statusCode", "timestamp" }` |
-| `socketError`       | Server to client | `{ "code", "message", "statusCode", "timestamp" }`                    |
+| Event               | Direction        | Payload                                                                |
+| ------------------- | ---------------- | ---------------------------------------------------------------------- |
+| `newNotification`   | Server to client | The notification, as in the response above                             |
+| `notificationRead`  | Server to client | `{ "notificationId" }`, after it is marked as read, by route or socket |
+| `notificationRead`  | Client to server | `{ "notificationId" }`: marks it as read                               |
+| `notificationsRead` | Server to client | `{ "all": true }`, after all are marked as read through the API        |
+| `ping`              | Client to server | None. The server replies with `pong`                                   |
+| `pong`              | Server to client | `{ "message": "pong", "timestamp": 1798132512603 }`                    |
+| `exception`         | Server to client | `{ "status": "error", "code", "message", "statusCode", "timestamp" }`  |
+| `socketError`       | Server to client | `{ "code", "message", "statusCode", "timestamp" }`                     |
+
+To mark a notification as read over the socket, send its id. The acknowledgement has the same body as `PATCH /notifications/mark/{notificationId}`:
+
+```js
+socket.emit('notificationRead', { notificationId }, (response) => {
+  // { status: 'success', data: { ...the notification, status: 'read' } }
+});
+```
+
+A failed message gets no acknowledgement, only the `exception` event.
 
 Errors carry a `code` that is the same in every language, and a `message` translated as described in [Languages](#languages). The text of an internal error is never sent.
 
 | `code`                | Status | Sent                                                                           |
 | --------------------- | ------ | ------------------------------------------------------------------------------ |
 | `AUTH_REQUIRED`       | 401    | `connect_error`: the handshake has no token                                    |
+| `BAD_REQUEST`         | 400    | `exception`: the payload is invalid                                            |
 | `AUTH_FAILED`         | 401    | `connect_error`, `exception` or `socketError`: the token or session is refused |
 | `FORBIDDEN`           | 403    | `exception`: the message is not allowed                                        |
+| `NOT_FOUND`           | 404    | `exception`: the record does not exist or is not yours                         |
 | `RATE_LIMIT_EXCEEDED` | 429    | `socketError`: the socket rate limit is reached and the message is dropped     |
 | `INTERNAL_ERROR`      | 500    | `connect_error` or `exception`: the server failed                              |
 
 - A refused connection gets `connect_error` with the `message`, and `{ "code", "statusCode" }` in `data`.
-- For a deactivated account, a suspended company or a changed password, `AUTH_FAILED` carries that reason as its `message`.
+- For a deactivated account, a suspended company, a changed password or an ended session, `AUTH_FAILED` carries that reason as its `message`.
 - Every client event counts toward the socket rate limit (`SOCKET_RATE_LIMIT_*`, 20 per minute per connection by default).
 
 Reconnect with a fresh access token once the current one expires.
 
 ## Related files
 
-- [security.md](security.md): roles, sessions, codes and rate limits
+- [secur.md](secur.md): roles, sessions, codes and rate limits
 - [background-work.md](background-work.md): delivery of notifications and emails
 - [testing.md](testing.md#postman): the Postman collection

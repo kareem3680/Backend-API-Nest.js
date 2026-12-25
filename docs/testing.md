@@ -7,7 +7,13 @@ This file covers the test strategy, how to run the tests, and the Postman collec
 | Unit       | `*.spec.ts` beside the code | Nothing              | `npm test`         |
 | End-to-end | `test/*.e2e-spec.ts`        | PostgreSQL and Redis | `npm run test:e2e` |
 
-Both run on Vitest. `npm run test:watch` reruns unit tests on change, and `npm run test:cov` adds a coverage report.
+Both run on Vitest, in UTC. `TEST_TZ` runs them in another zone, which must give the same results:
+
+```bash
+TEST_TZ=Africa/Cairo npm test
+```
+
+The date tests include the days daylight saving time starts and ends in Cairo. `npm run test:watch` reruns unit tests on change, and `npm run test:cov` adds a coverage report.
 
 ## End-to-end tests
 
@@ -34,6 +40,11 @@ Never point them at a shared or production database: they apply the migrations a
 | `test/authorization.e2e-spec.ts`                           | Every route, called as a guest, a user, an admin and the super admin          |
 | `test/isolation.e2e-spec.ts`                               | Token use, query injection, account rules and isolation between companies     |
 | `test/account-lifecycle.e2e-spec.ts`                       | Deactivated accounts, role changes and account creation rules                 |
+| `test/session-ending.e2e-spec.ts`                          | Log-out, password changes and deactivation end every session at once          |
+| `test/password-attempts.e2e-spec.ts`                       | The limit on password guessing                                                |
+| `test/push-device.e2e-spec.ts`                             | Registering a push device                                                     |
+| `test/notification-socket.e2e-spec.ts`                     | Marking as read over the socket                                               |
+| `test/invalid-input.e2e-spec.ts`                           | Input the database would refuse answers `400`                                 |
 | `test/verification-tokens.e2e-spec.ts`                     | Password reset and email change                                               |
 | `test/list-filters.e2e-spec.ts`                            | List filters, value checks and date ranges, inside the company scope          |
 | `test/data-integrity.e2e-spec.ts`                          | Read state per recipient, company suspension and user creation                |
@@ -54,6 +65,10 @@ npm run lint     # oxlint with type information
 npm run format   # prettier on src and test
 ```
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`: type check, lint, format check, build, unit tests and `npm audit`, then the unit and end-to-end tests with PostgreSQL and Redis containers, once in UTC and once in Africa/Cairo. It uses no secrets and deploys nothing.
+
 ## Postman
 
 `Multi-Tenant API postgreSQL.postman_collection.json` covers every route.
@@ -65,14 +80,16 @@ npm run format   # prettier on src and test
 | Request                                  | Sets                 |
 | ---------------------------------------- | -------------------- |
 | Create Company                           | `{{companyId}}`      |
-| Create User, Create User In Company      | `{{userId}}`         |
+| Create User                              | `{{userId}}`         |
 | Create Notification, Send Notification   | `{{notificationId}}` |
 | Get Dead Letters (the first in the list) | `{{deadLetterId}}`   |
 
 Every request sends `Accept-Language: {{language}}`. The collection variable `language` is `en`. Set it to `ar` for Arabic, or define `language` in your environment, which takes precedence.
 
+The codes sent by email, the new email, the new password and the push token are collection variables: fill in `emailCode`, `resetCode`, `newEmail`, `newPassword` and `fcmToken` before the requests that use them.
+
 ## Related files
 
 - [api.md](api.md): request and response details
-- [security.md](security.md): the rules these tests check
+- [secur.md](secur.md): the rules these tests check
 - [deployment.md](deployment.md#local-stack-with-compose): running the whole stack locally

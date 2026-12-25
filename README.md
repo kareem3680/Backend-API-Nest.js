@@ -10,7 +10,7 @@ A REST API where each company (tenant) has its own isolated users and notificati
 - Password reset and email change with one-time codes
 - Notifications in real time (Socket.io) and by push (Firebase)
 - Reliable background emails and delivery, with retries
-- Rate limits shared between instances
+- Rate limits shared between instances, and a limit on password guessing
 - Messages in English and Arabic
 - Health probes, structured logs, tracing and metrics
 
@@ -147,6 +147,7 @@ To run everything in containers instead, see [Local stack with compose](docs/dep
 | ------ | -------------------------------------- | --------- | --------------------------------- |
 | GET    | `/api/v1/profile/me`                   | Signed in | Get your profile                  |
 | PATCH  | `/api/v1/profile/me`                   | Signed in | Update your name, phone and image |
+| PUT    | `/api/v1/profile/me/push-device`       | Signed in | Register your device for push     |
 | POST   | `/api/v1/profile/me/send-email-code`   | Signed in | Email a code to your new address  |
 | POST   | `/api/v1/profile/me/verify-email-code` | Signed in | Exchange the code for a token     |
 | PUT    | `/api/v1/profile/me/change-email`      | Signed in | Change your email with the token  |
@@ -202,7 +203,7 @@ To run everything in containers instead, see [Local stack with compose](docs/dep
 | [docs/architecture.md](docs/architecture.md)       | Folders, layers, request flow, module boundaries and Redis      |
 | [docs/decisions.md](docs/decisions.md)             | Architecture decisions and their trade-offs                     |
 | [docs/patterns.md](docs/patterns.md)               | Design patterns and where they are used                         |
-| [docs/security.md](docs/security.md)               | Roles, isolation, sessions, passwords, codes and rate limits    |
+| [docs/secur.md](docs/secur.md)                     | Roles, isolation, sessions, passwords, codes and rate limits    |
 | [docs/database.md](docs/database.md)               | Schema, relations, transactions, migrations and seed            |
 | [docs/api.md](docs/api.md)                         | Request and response examples, errors, list queries and sockets |
 | [docs/background-work.md](docs/background-work.md) | Outbox, notification delivery, emails and scheduled jobs        |

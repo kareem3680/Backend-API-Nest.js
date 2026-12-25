@@ -11,7 +11,8 @@ The app checks its environment at startup (`src/config/env.validation.ts` and th
 | Variable                                       | Rule                                                                        |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |
 | `NODE_ENV`                                     | `development`, `production` or `test`                                       |
-| `JWT_SECRET`, `OTP_HMAC_SECRET`                | Required; see [Secrets](security.md#secrets-and-personal-data)              |
+| `TZ`                                           | `UTC`; production refuses any other zone                                    |
+| `JWT_SECRET`, `OTP_HMAC_SECRET`                | Required; see [Secrets](secur.md#secrets-and-personal-data)                 |
 | `JWT_ACCESS_EXPIRE`, `JWT_REFRESH_EXPIRE`      | Durations such as `15m`, `12h` or `30d`                                     |
 | `DB_SSL`, `DB_MIGRATIONS_RUN`                  | `true` or `false`                                                           |
 | `DATABASE_URL`                                 | `postgres://` or `postgresql://`, without `sslmode` or other TLS parameters |
@@ -24,7 +25,7 @@ The app checks its environment at startup (`src/config/env.validation.ts` and th
 
 `ALLOWED_ORIGINS` is required unless `NODE_ENV` is `development` or `test`, which default to `http://localhost:3000`, `http://localhost:4200` and `http://localhost:5173`. An unset `NODE_ENV` needs it too.
 
-Set `NODE_ENV` in the process environment, not only in `.env`: the log format is chosen before `.env` is read.
+`.env` is loaded before anything reads the environment, and variables already set in the process win over it. An empty `FIREBASE_*` or `OBSERVE_*` value turns that feature off.
 
 ### Production
 
@@ -37,9 +38,15 @@ Set `NODE_ENV` in the process environment, not only in `.env`: the log format is
 | `ALLOWED_ORIGINS`       | Required. Your frontend origins, separated by commas                                            |
 | `TRUST_PROXY`           | Matches the proxies in front of the app                                                         |
 
-Run the app and PostgreSQL in UTC. The Docker image and `compose.yaml` do so by default.
+### Time zone
 
-Every app instance must run with `TZ=UTC` for as long as the `users`, `companies` and `notifications` timestamps, `users.changed_password_at` included, are `timestamp` columns without a time zone, rather than `timestamptz`. The app's own time zone decides how those values are written and read back. Sign-ins are refused or accepted by comparing `changed_password_at` with the time in the token, so an instance in another zone would shift that check by its offset. Set `TZ=UTC` explicitly wherever the platform does not default to it.
+Everything runs in UTC: the app, the seed, the migrations and the database sessions.
+
+- The app uses UTC when `TZ` is unset. The Docker image and `compose.yaml` set `TZ=UTC`; do the same wherever the platform sets another zone.
+- At startup the app, the seed and the migration commands check the zone in effect. With `NODE_ENV=production` they refuse to start in any other zone. Elsewhere they log a warning.
+- Every database connection uses a UTC session, whatever the server's own zone.
+- Scheduled jobs name their zone, UTC, themselves.
+- API responses and logs carry ISO 8601 times in UTC. Clients convert them; see [Dates and time zones](api.md#dates-and-time-zones).
 
 ### Database TLS
 
@@ -47,7 +54,7 @@ TLS is on by default in production and off elsewhere. `DB_SSL` overrides this. T
 
 ### Push and telemetry
 
-- **Push:** set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account. The key can be on one line with `\n` for line breaks. Without them push is off.
+- **Push:** set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from a Firebase service account. The key can be on one line with `\n` for line breaks. While any of the three is missing or empty, push is off.
 - **NestJS Observe:** set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET`. For local use, `npx @nestjs/observe link` writes them to `.env`. In production, use a key from the dashboard's API Keys page.
 
 ## Docker image
@@ -116,7 +123,7 @@ HTTP keep-alive lasts 65 seconds, longer than a typical load balancer's idle tim
 
 ## Logs
 
-Logs go to stdout only, and the platform collects them. With `NODE_ENV=production` every line is JSON; otherwise it is the readable Nest format. `LOG_LEVEL` sets the level (`info` by default).
+Logs go to stdout only, and the platform collects them. With `NODE_ENV=production` every line is JSON; otherwise it is the readable Nest format. Times are ISO 8601 in UTC. `LOG_LEVEL` sets the level (`info` by default).
 
 An unhandled rejection or uncaught exception is logged, then the app closes its connections, sends its last telemetry and exits with code 1, after at most 5 seconds. The process manager restarts it.
 
@@ -147,6 +154,6 @@ Outbox consumers send emails and deliver notifications outside traced operations
 ## Related files
 
 - [database.md](database.md): migrations and seed
-- [security.md](security.md): secrets and rate limits
+- [secur.md](secur.md): secrets and rate limits
 - [background-work.md](background-work.md): what the outbox metrics measure
 - [architecture.md](architecture.md#redis): behaviour while Redis is down

@@ -4,6 +4,8 @@ This file covers the PostgreSQL schema, relations, indexes, transactions, migrat
 
 The schema is managed by TypeORM migrations in `src/database/migrations`. `synchronize` is off in every environment.
 
+Every date and time column is `timestamptz`, and every connection uses a UTC session.
+
 ## Tables
 
 | Table                       | Holds                                                                        | Entity                                                                  |
@@ -60,15 +62,16 @@ erDiagram
 
 ## Transactions
 
-| Operation                  | What happens together                                                             | File                                                                |
-| -------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Create a user              | Lock the company, take the next `jobId`, insert the user, queue the welcome email | `src/modules/identity/users/repository/users.repository.ts`         |
-| Move between roles         | Change the role, company and `jobId`                                              | The same file                                                       |
-| Delete a company           | Delete its refresh tokens, notifications and users, then the company              | `src/modules/identity/companies/repository/companies.repository.ts` |
-| Create a notification      | Insert it with its targets, and queue delivery when it is sent                    | `src/modules/notifications/repository/notifications.repository.ts`  |
-| Request a code             | Lock the user, check the limits, record the request, queue the email              | `src/modules/identity/verification/verification.service.ts`         |
-| Reset or change a password | Save the hash and delete pending codes. A reset also spends its token             | `src/modules/identity/password/password.service.ts`                 |
-| Change an email            | Spend the token, update the email, delete pending codes, queue the notice         | `src/modules/identity/profile/profile.service.ts`                   |
+| Operation                                     | What happens together                                                                                             | File                                                                |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Create a user                                 | Lock the company, take the next `jobId`, insert the user, queue the welcome email                                 | `src/modules/identity/users/repository/users.repository.ts`         |
+| Move between roles                            | Change the role, company and `jobId`                                                                              | The same file                                                       |
+| Delete a company                              | Lock its users, delete their refresh tokens, its notifications and users, then the company                        | `src/modules/identity/companies/repository/companies.repository.ts` |
+| Create a notification                         | Insert it with its targets, and queue delivery when it is sent                                                    | `src/modules/notifications/repository/notifications.repository.ts`  |
+| Request a code                                | Lock the user, check the limits, record the request, queue the email                                              | `src/modules/identity/verification/verification.service.ts`         |
+| Reset or change a password                    | Save the hash, end every session, remove the push devices and delete pending codes. A reset also spends its token | `src/modules/identity/password/password.service.ts`                 |
+| Log out, deactivate a user, suspend a company | Raise `session_version` and revoke the refresh tokens. The first two also remove the push devices                 | `src/modules/identity/auth/end-sessions.ts` and its callers         |
+| Change an email                               | Spend the token, update the email, delete pending codes, queue the notice                                         | `src/modules/identity/profile/profile.service.ts`                   |
 
 ## Migration commands
 
@@ -104,6 +107,8 @@ Run migrations as a release step before starting the new version. When only one 
 | `ForeignKeysAndUniqueIndexes`   | Adds foreign keys, first setting references to missing rows to null, and the single `super-admin` index. It stops while more than one `super-admin` exists: change the role of the others first                                                                 |
 | `VerificationCodes`             | Replaces the reset-code tables with `verification_codes` and `verification_requests`, keeping the request history. Pending codes are not carried over, so a user in the middle of a reset asks for a new one. `down` restores the old tables without codes      |
 | `NormalizeUserEmails`           | Trims and lowercases account emails and adds `users_email_lower_idx`. `down` drops only the index; the original casing is not kept                                                                                                                              |
+| `SessionVersion`                | Adds `users.session_version`, starting at 0. Tokens issued before it count as version 0, so nobody is signed out                                                                                                                                                |
+| `TimestampsWithTimeZone`        | Turns the date and time columns of `companies`, `users` and `notifications` into `timestamptz`, reading the stored values as UTC. `down` converts them back in UTC                                                                                              |
 
 `NormalizeUserEmails` stops, and changes nothing, when accounts have emails that differ only in case or spaces. It lists their ids, and they must be resolved by hand. Check an existing database first with this read-only query:
 
@@ -111,6 +116,8 @@ Run migrations as a release step before starting the new version. When only one 
 SELECT lower(btrim(email)) AS normalized, array_agg(id ORDER BY created_at) AS ids, count(*)
 FROM users WHERE email IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
 ```
+
+`TimestampsWithTimeZone` rewrites these three tables and locks them while it runs, so apply it in a quiet period when they are large.
 
 ## Upgrading `@nestjs/outbox`
 
@@ -120,7 +127,7 @@ The app refuses to start while the `nest_outbox` schema is behind the installed 
 
 `npm run seed` builds, loads `.env` and creates the `super-admin`. `npm run seed:prod` does the same from `dist`, without reading `.env`. Run the migrations first.
 
-It reads `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_NAME` (default `Super Admin`). The password follows the [password rule](security.md#passwords).
+It reads `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_NAME` (default `Super Admin`). The password follows the [password rule](secur.md#passwords).
 
 - When a `super-admin` exists, the seed changes nothing and succeeds, so it is safe on every release. Change that account's password through the API.
 - When the `super-admin` was deactivated in the database, a plain run reports it and leaves it. `npm run seed -- --reactivate` (or `node dist/seed.js --reactivate`) reactivates it, keeps its password and revokes its earlier sign-ins.

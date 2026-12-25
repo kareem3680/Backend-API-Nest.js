@@ -27,7 +27,7 @@ Permissions use `@nestjs/authorization`. A route or socket handler that declares
 | `NotificationPolicy`   | `src/modules/notifications/policies/notification.policy.ts`     | Sending needs a global role; reading needs a global role or a company  |
 | `DeadLetterPolicy`     | `src/shared/outbox/dead-letter.policy.ts`                       | `/outbox/dead-letters/*` is for `super-admin`                          |
 
-Own-account routes (`/profile/me`, `/update-password`, `/auth/log-out`) and socket messages use `@Can.Anyone()`: any signed-in user, acting only on their own account. Public routes use `@Public()`.
+Own-account routes (`/profile/me`, `/update-password`, `/auth/log-out`) and the `ping` socket message use `@Can.Anyone()`: any signed-in user, acting only on their own account. The `notificationRead` socket message follows `NotificationPolicy`, like its route. Public routes use `@Public()`.
 
 A request without valid credentials gets `401`. A signed-in user without the permission gets `403`.
 
@@ -51,21 +51,26 @@ Authentication uses `@nestjs/authentication` (`src/modules/identity/auth`).
 
 - Log-in returns a JWT `accessToken` (`JWT_ACCESS_EXPIRE`, 15 minutes by default) and an opaque `refreshToken` (`JWT_REFRESH_EXPIRE`, 30 days by default).
 - API calls and sockets accept only access tokens. `/auth/refresh` accepts only refresh tokens.
-- Every request loads the user. A deactivated user, a member of a suspended company, or a token from before the last password change is refused at once.
+- Every request loads the user. A deactivated user, a member of a suspended company, or a token of an ended session is refused at once.
 - Tokens carry the sign-in time in milliseconds (`signed_in_at_ms`), so a sign-in made just before a password change, in the same second, is refused too.
 - Tokens also carry the password version the log-in verified (`password_version`, read with the password hash). A log-in that checked the old password while it was being changed or reset gets tokens that access, refresh and sockets refuse. A log-in with the new password works.
+- Tokens also carry the user's session version (`session_version`). Ending a user's sessions raises the version in the same transaction that revokes the refresh tokens (`src/modules/identity/auth/end-sessions.ts`), so every earlier token and socket is refused from that moment.
 - Each refresh token works once, and refreshing returns a new one. Using a spent token again is treated as theft and ends that sign-in.
 - Each log-in is its own session, so a user can be signed in on several devices.
 - Refresh tokens are stored as SHA-256 hashes in `refresh_tokens`.
 
-| Event                       | Refresh tokens              | Access tokens already issued                  | Sockets |
-| --------------------------- | --------------------------- | --------------------------------------------- | ------- |
-| Log-out                     | All revoked, on all devices | Expire on their own; clients discard them     | Closed  |
-| Password change or reset    | All revoked                 | Refused at once                               | Closed  |
-| User or company deactivated | All revoked                 | Refused while the user or company is inactive | Closed  |
-| Email change                | Kept                        | Kept                                          | Kept    |
+| Event                       | Refresh tokens              | Access tokens already issued             | Sockets |
+| --------------------------- | --------------------------- | ---------------------------------------- | ------- |
+| Log-out                     | All revoked, on all devices | Refused at once                          | Closed  |
+| Password change or reset    | All revoked                 | Refused at once                          | Closed  |
+| User or company deactivated | All revoked                 | Refused at once, also after reactivation | Closed  |
+| Email change                | Kept                        | Kept                                     | Kept    |
 
-When log-in sends an `fcmToken`, that device token moves to the account signing in, so push notifications follow the current user of the device. Log-out removes the user's device tokens, and so does a password change or reset, in the same transaction as the change. An email change keeps them.
+### Push devices
+
+A client registers its device token with `fcmToken` at log-in, or later with `PUT /profile/me/push-device`. The token moves to the account registering it, so push notifications follow the current user of the device.
+
+Log-out, a password change or reset, and deactivation remove the user's device tokens in the same transaction. A device is stored only while its session is still valid, so a request in progress cannot add one back afterwards. An email change keeps the devices.
 
 ### Sockets
 
@@ -77,6 +82,19 @@ A socket is authenticated when it connects and again on every message. Browser c
 - Passwords are hashed with scrypt through `PasswordHasher`. A hash made with weaker scrypt parameters is replaced at the next successful log-in. An account whose stored hash is not scrypt has to reset its password.
 - The `User` entity refuses to save a password that is not hashed.
 - Log-in takes the same time whether or not the email exists.
+
+### Password guessing
+
+Wrong passwords are counted over 15 minutes (`src/modules/identity/auth/password-attempts.service.ts`). After 10, further attempts answer `429` with `Retry-After` for 15 minutes, without checking the password.
+
+| Password checked by                                             | Counted per                                                 |
+| --------------------------------------------------------------- | ----------------------------------------------------------- |
+| `POST /auth/log-in`                                             | Email and client address, whether or not the account exists |
+| `PATCH /update-password` and `POST /profile/me/send-email-code` | User, for both routes together                              |
+
+- Each attempt is counted before the password is checked, so parallel guesses cannot pass the limit. A correct password clears the count.
+- A stranger who guesses is stopped without locking the owner out, because the owner signs in from another address.
+- Counters live in Redis, under a hash of the email and address. While Redis is down, each instance counts in its own memory.
 
 ## Account emails
 
@@ -122,6 +140,7 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 | Default                                                                       | `THROTTLE_LIMIT` requests per `THROTTLE_TTL` milliseconds (100 per minute by default) |
 | `POST /auth/log-in`                                                           | 10 per minute                                                                         |
 | Each `/forget-password/*` route                                               | 5 per minute                                                                          |
+| `PUT /profile/me/push-device`                                                 | 10 per minute                                                                         |
 | `send-email-code`, `verify-email-code` and `change-email` under `/profile/me` | 5 per minute                                                                          |
 | `/health`, `/ready`                                                           | None                                                                                  |
 
@@ -135,6 +154,7 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 - Request bodies are validated with `class-validator` DTOs. Unknown fields are rejected with `400`.
 - Record ids in paths must be UUIDs.
 - List queries accept only the entity's own fields. Secret fields such as `password` are rejected.
+- Text with a NUL character, which PostgreSQL cannot store, answers `400`.
 - Unique constraint violations answer `400`, also when two requests race.
 
 ## HTTP protection
@@ -146,7 +166,7 @@ HTTP routes are limited per client address and per route with `@nestjs/throttler
 - `JWT_SECRET` and `OTP_HMAC_SECRET` are required, at least 32 bytes each, and must differ. The app refuses to start otherwise, and also when either one is an example value published in this repository. Generate each with `openssl rand -base64 32`.
 - `.env.example` and `compose.yaml` contain no usable password or secret. With `NODE_ENV=production` the seed refuses an admin password published as an example in this repository.
 - A failed environment check names the variable, never its value.
-- Logs carry ids only: no emails, IP addresses, user agents, tokens, codes or query strings. The `log` mail transport, which prints recipients, is refused in production.
+- Logs carry ids only: no emails, request bodies, IP addresses, user agents, tokens, codes or query strings. The `log` mail transport, which prints recipients, is refused in production.
 - Error responses hide internal messages and stack traces unless `NODE_ENV=development`.
 - The Docker image contains no `.env`.
 - Dependencies run no install scripts unless allowed. `allowScripts` in `package.json` denies those of `protobufjs` (a version warning) and `@firebase/util` (browser-SDK defaults), which the server does not need. `npm install-scripts ls` lists any new package that asks to run one.

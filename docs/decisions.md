@@ -51,6 +51,19 @@ This file records the architecture decisions in effect, with their context, alte
 - **Decision:** Short-lived JWT access tokens, with refresh tokens stored hashed in PostgreSQL. Each works once, and reusing one ends that sign-in.
 - **Trade-offs:** Clients must save the new refresh token after every refresh.
 
+### Session version in the tokens
+
+- **Context:** Ending a session must stop access tokens at once, not when they expire.
+- **Decision:** Each user has a `session_version`, carried by every token and compared on every request. Log-out, password changes, deactivation and suspension raise it.
+- **Alternatives:** A list of revoked tokens, which would need its own store and clean-up.
+- **Trade-offs:** Log-out ends every device of the user, not one.
+
+### Password guessing limited per address
+
+- **Context:** A limit per account alone would let anyone lock an owner out.
+- **Decision:** Failed log-ins are counted per email and client address. Checks of the current password are counted per user, who is already signed in.
+- **Trade-offs:** Guesses spread over many addresses are slowed, not stopped.
+
 ### scrypt password hashes
 
 - **Decision:** `PasswordHasher` from `@nestjs/authentication`, which uses scrypt. An unknown email runs the same check, so timing does not reveal accounts.
@@ -124,6 +137,12 @@ This file records the architecture decisions in effect, with their context, alte
 - **Decision:** Explicit TypeORM migrations, with `synchronize` off everywhere. The first migration adopts a database that already has the tables.
 - **Alternatives:** TypeORM `synchronize`, used before.
 
+### UTC everywhere
+
+- **Decision:** The app, database sessions and jobs run in UTC, and every date and time column is `timestamptz`. Production refuses to start in another zone.
+- **Reason:** A stored time must not depend on the zone of the machine that wrote it.
+- **Trade-offs:** Clients convert times for display.
+
 ### Read state per recipient
 
 - **Context:** One notification can reach many users.
@@ -171,5 +190,5 @@ This file records the architecture decisions in effect, with their context, alte
 
 - [architecture.md](architecture.md): the resulting structure
 - [patterns.md](patterns.md): the patterns that implement these decisions
-- [security.md](security.md): the access and session rules in full
+- [secur.md](secur.md): the access and session rules in full
 - [background-work.md](background-work.md): the outbox and jobs in full
