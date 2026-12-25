@@ -4,6 +4,7 @@ import { AuthorizationService } from '@nestjs/authorization';
 import { SESSION_ERRORS } from '../src/modules/identity/auth/session-validation.js';
 import { AuthService } from '../src/modules/identity/auth/auth.service.js';
 import { UsersRepository } from '../src/modules/identity/users/repository/users.repository.js';
+import { RefreshToken } from '../src/modules/identity/entities/refresh-token.entity.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { CacheService } from '../src/shared/cache/cache.service.js';
@@ -139,6 +140,11 @@ describe('Ending sessions (e2e)', () => {
       await expectEnded(phone, SESSION_ERRORS.ENDED);
       await expectEnded(laptop, SESSION_ERRORS.ENDED);
       expect(await fcmTokensOf(ctx, user.id)).toEqual([]);
+      const stored = await ctx.dataSource
+        .getRepository(RefreshToken)
+        .findBy({ userId: user.id });
+      expect(stored.length).toBeGreaterThan(0);
+      expect(stored.every((token) => token.revoked)).toBe(true);
     });
 
     it('lets a new log-in work immediately, and keeps the other accounts signed in', async () => {
