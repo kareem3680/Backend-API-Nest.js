@@ -17,6 +17,7 @@ export class SocketIoAdapter extends IoAdapter {
   private readonly redisLogger = new LoggerService('SocketIoAdapter');
   private readonly pubClient: RedisClient;
   private readonly subClient: RedisClient;
+  private closing = false;
 
   constructor(
     app: INestApplicationContext,
@@ -63,6 +64,8 @@ export class SocketIoAdapter extends IoAdapter {
 
   async dispose(): Promise<void> {
     await super.dispose();
+    // Unsubscribing still in progress ends with the connection it no longer needs.
+    this.closing = true;
     this.pubClient.destroy();
     this.subClient.destroy();
   }
@@ -83,6 +86,9 @@ export class SocketIoAdapter extends IoAdapter {
           );
           if (result instanceof Promise) {
             return result.catch((error: Error) => {
+              if (this.closing) {
+                return;
+              }
               this.redisLogger.warn('Socket Redis command failed', {
                 command: String(property),
                 error: error.message,

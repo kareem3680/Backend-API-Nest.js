@@ -9,6 +9,7 @@ import {
   waitFor,
 } from './e2e-app.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
+import { LoggerService } from '../src/common/utils/logger.util.js';
 import { SocketGateway } from '../src/shared/socket/socket.gateway.js';
 
 const UNREACHABLE_REDIS = 'redis://127.0.0.1:1';
@@ -63,6 +64,19 @@ describe('Several instances (e2e)', () => {
       return received.length > 0 ? received : undefined;
     });
     expect(received[0]).toBe('hi');
+  });
+
+  it('shuts down without warning about the subscriptions it drops', async () => {
+    const warn = vi.spyOn(LoggerService.prototype, 'warn');
+    const third = await createE2eApp();
+
+    await third.app.close();
+
+    expect(warn).not.toHaveBeenCalledWith(
+      'Socket Redis command failed',
+      expect.anything(),
+    );
+    warn.mockRestore();
   });
 
   it("disconnects a user's sockets on every instance", async () => {
