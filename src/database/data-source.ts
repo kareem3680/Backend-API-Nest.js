@@ -1,4 +1,7 @@
+import '../config/load-env.js';
 import { DataSource } from 'typeorm';
+import { checkTimeZone } from '../config/time-zone.js';
+import { LoggerService } from '../common/utils/logger.util.js';
 import { postgresConnectionOptions } from '../config/database.config.js';
 import { User } from '../modules/identity/entities/user.entity.js';
 import { UserFcmToken } from '../modules/identity/entities/user-fcm-token.entity.js';
@@ -11,6 +14,8 @@ import { NotificationRead } from '../modules/notifications/entities/notification
 import { NotificationTargetUser } from '../modules/notifications/entities/notification-target-user.entity.js';
 import { NotificationTargetRole } from '../modules/notifications/entities/notification-target-role.entity.js';
 import { Lock } from '../shared/locks/entities/lock.entity.js';
+
+checkTimeZone(new LoggerService('DataSource'));
 
 export default new DataSource({
   ...postgresConnectionOptions((key) => process.env[key]),

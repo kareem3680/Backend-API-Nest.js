@@ -5,3 +5,5 @@ import { existsSync } from 'fs';
 if (process.env.NODE_ENV !== 'test' && existsSync('.env')) {
   process.loadEnvFile('.env');
 }
+// Without an explicit zone the process would run in the machine's. Node applies a change at once.
+process.env.TZ ||= 'UTC';

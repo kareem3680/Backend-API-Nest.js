@@ -53,6 +53,11 @@ export const postgresConnectionOptions = (env: EnvReader) => {
     migrationsRun: env('DB_MIGRATIONS_RUN') === 'true',
     logging: false,
     ssl: tlsOptions(env),
+    extra: {
+      // Awaited by the pool before a new connection is used.
+      onConnect: (client: { query(sql: string): Promise<unknown> }) =>
+        client.query(`SET TIME ZONE 'UTC'`),
+    },
   };
 };
 

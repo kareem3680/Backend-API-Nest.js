@@ -9,6 +9,7 @@ x-app: &app
     # development: readable logs and error details for local work; the local database has no TLS.
     NODE_ENV: development
     PORT: '8000'
+    TZ: UTC
     DATABASE_URL: postgres://app:${LOCAL_POSTGRES_PASSWORD:?Set LOCAL_POSTGRES_PASSWORD (letters and digits, e.g. openssl rand -hex 16)}@postgres:5432/app
     REDIS_URL: redis://redis:6379
     JWT_SECRET: ${LOCAL_JWT_SECRET:?Set LOCAL_JWT_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
@@ -29,6 +30,7 @@ services:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: ${LOCAL_POSTGRES_PASSWORD:?Set LOCAL_POSTGRES_PASSWORD (letters and digits, e.g. openssl rand -hex 16)}
       POSTGRES_DB: app
+      TZ: UTC
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -40,6 +42,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    environment:
+      TZ: UTC
     volumes:
       - redis-data:/data
     healthcheck:

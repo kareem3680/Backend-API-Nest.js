@@ -2,6 +2,8 @@ import './config/load-env.js';
 import { NestFactory } from '@nestjs/core';
 import { SeedModule } from './database/seeds/seed.module.js';
 import { SuperAdminSeeder } from './database/seeds/super-admin.seeder.js';
+import { checkTimeZone } from './config/time-zone.js';
+import { IsoConsoleLogger } from './common/utils/iso-console-logger.util.js';
 import { LoggerService } from './common/utils/logger.util.js';
 
 const logger = new LoggerService('Seed');
@@ -13,8 +15,9 @@ const SEED_MESSAGES = {
 } as const;
 
 async function seed(): Promise<void> {
+  checkTimeZone(logger);
   const app = await NestFactory.createApplicationContext(SeedModule, {
-    logger: ['error', 'warn'],
+    logger: new IsoConsoleLogger({ logLevels: ['error', 'warn'] }),
   });
   try {
     const { status, userId } = await app.get(SuperAdminSeeder).run({

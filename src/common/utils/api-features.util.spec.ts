@@ -94,6 +94,43 @@ describe('ApiFeatures', () => {
     expect(parameters.filter_phone).toBe('0123');
   });
 
+  it('takes a date without a time as the whole UTC day', () => {
+    const start = new Date('2026-04-24T00:00:00.000Z');
+    const nextDay = new Date('2026-04-25T00:00:00.000Z');
+    const conditionOf = (query: Record<string, unknown>) => {
+      const { sql, parameters } = parametersOf(query);
+      return [sql.split(' WHERE ')[1].split(' ORDER BY ')[0], parameters];
+    };
+    const column = '"user"."hire_date"';
+    const filter = (operator: string, value = '2026-04-24') =>
+      conditionOf({ [`filters[hireDate][${operator}]`]: value });
+
+    expect(filter('gte')).toEqual([
+      `${column} >= :hireDate_gte`,
+      { hireDate_gte: start },
+    ]);
+    expect(filter('gt')).toEqual([
+      `${column} >= :hireDate_gt`,
+      { hireDate_gt: nextDay },
+    ]);
+    expect(filter('lte')).toEqual([
+      `${column} < :hireDate_lte`,
+      { hireDate_lte: nextDay },
+    ]);
+    expect(filter('lt')).toEqual([
+      `${column} < :hireDate_lt`,
+      { hireDate_lt: start },
+    ]);
+    expect(filter('lte', '2026-04-24T10:00')).toEqual([
+      `${column} <= :hireDate_lte`,
+      { hireDate_lte: new Date('2026-04-24T10:00:00.000Z') },
+    ]);
+    expect(conditionOf({ from: '2026-04-24', to: '2026-04-24' })).toEqual([
+      '"user"."created_at" >= :from AND "user"."created_at" < :to',
+      { from: start, to: nextDay },
+    ]);
+  });
+
   it.each([
     ['an empty list', { 'filters[role][in]': '' }],
     ['a blank list', { 'filters[role][in]': ' ' }],

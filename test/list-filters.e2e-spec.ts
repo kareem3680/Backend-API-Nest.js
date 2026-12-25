@@ -198,6 +198,72 @@ describe('List filters (e2e)', () => {
       }
     });
 
+    // Cairo's clock changes at the end of these days: a local-time bound would move by an hour.
+    it.each(['2026-04-23', '2026-10-29'])(
+      'takes %s as the full UTC day in every filter',
+      async (day) => {
+        const start = Date.parse(`${day}T00:00:00.000Z`);
+        const next = start + 24 * 60 * 60 * 1000;
+        const own = await createCompany(ctx, `day-${day}`);
+        const at: Record<string, number> = {
+          before: start - 1,
+          first: start,
+          last: next - 1,
+          after: next,
+        };
+        const names = new Map<string, string>();
+        for (const [name, time] of Object.entries(at)) {
+          const user = await createUser(ctx, `${day}-${name}`, 'user', own.id);
+          await ctx.dataSource.getRepository(User).update(user.id, {
+            hireDate: new Date(time),
+            createdAt: new Date(time),
+          });
+          names.set(user.id, name);
+        }
+        const found = async (...pairs: [string, string][]) =>
+          idsOf(
+            (await list(`/companies/${own.id}/users`, pairs).expect(200)).body,
+          )
+            .map((id) => names.get(id)!)
+            .sort();
+
+        expect(await found(['from', day], ['to', day])).toEqual([
+          'first',
+          'last',
+        ]);
+        expect(await found(['hireDate', day])).toEqual(['first', 'last']);
+        expect(await found(['filters[hireDate][eq]', day])).toEqual([
+          'first',
+          'last',
+        ]);
+        expect(await found(['filters[hireDate][ne]', day])).toEqual([
+          'after',
+          'before',
+        ]);
+        expect(await found(['filters[hireDate][gt]', day])).toEqual(['after']);
+        expect(await found(['filters[hireDate][lt]', day])).toEqual(['before']);
+        expect(await found(['filters[hireDate][lte]', day])).toEqual([
+          'before',
+          'first',
+          'last',
+        ]);
+        expect(
+          await found([
+            'filters[hireDate][in]',
+            `${day},${new Date(next).toISOString()}`,
+          ]),
+        ).toEqual(['after', 'first', 'last']);
+        expect(await found(['filters[hireDate][nin]', day])).toEqual([
+          'after',
+          'before',
+        ]);
+        expect(await found(['to', `${day}T00:00:00`])).toEqual([
+          'before',
+          'first',
+        ]);
+      },
+    );
+
     it.each([
       ['from', [['from', 'not-a-date']]],
       ['to', [['to', '2026-13-45']]],

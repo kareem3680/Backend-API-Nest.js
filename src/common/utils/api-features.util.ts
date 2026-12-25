@@ -2,12 +2,28 @@ import { ObjectLiteral, SelectQueryBuilder, Brackets } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { BadRequestException } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
-import { isISO8601, isUUID } from 'class-validator';
+import { isUUID } from 'class-validator';
 import {
   ApiFeaturesOptions,
   FilterOperator,
 } from '../interfaces/api-features-options.interface.js';
 import { PaginationResult } from '../interfaces/pagination-result.interface.js';
+import { parseUtcDate, type UtcDate } from './utc-date.util.js';
+
+/** A date without a time stands for its whole UTC day. */
+type ColumnValue = string | number | boolean | Date | Required<UtcDate>;
+
+const isDay = (value: ColumnValue): value is Required<UtcDate> =>
+  typeof value === 'object' && 'nextDay' in value;
+
+const COMPARISONS: Record<string, string> = {
+  gte: '>=',
+  gt: '>',
+  lte: '<=',
+  lt: '<',
+  eq: '=',
+  ne: '!=',
+};
 
 export class ApiFeatures<T extends ObjectLiteral> {
   private queryBuilder: SelectQueryBuilder<T>;
@@ -78,7 +94,11 @@ export class ApiFeatures<T extends ObjectLiteral> {
     }
     const from = ApiFeatures.toDate(query.from, 'from');
     const to = ApiFeatures.toDate(query.to, 'to');
-    if (from && to && from > to) {
+    if (
+      from &&
+      to &&
+      from.start >= (to.nextDay ?? new Date(to.start.getTime() + 1))
+    ) {
       throw new BadRequestException(t('errors.query.dateRangeOrder'));
     }
 
@@ -128,13 +148,12 @@ export class ApiFeatures<T extends ObjectLiteral> {
     });
   }
 
-  private static toDate(value: unknown, param: string): Date | undefined {
+  private static toDate(value: unknown, param: string): UtcDate | undefined {
     if (value === undefined || value === '') {
       return undefined;
     }
-    const date =
-      typeof value === 'string' && isISO8601(value) && new Date(value);
-    if (!date || Number.isNaN(date.getTime())) {
+    const date = typeof value === 'string' ? parseUtcDate(value) : null;
+    if (!date) {
       throw new BadRequestException(
         t('errors.query.invalidDate', { args: { param } }),
       );
@@ -185,10 +204,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
 
   // Checks a value against its column type, so a malformed value answers 400 before it reaches
   // the database, where it would fail the query.
-  private toColumnValue(
-    column: ColumnMetadata,
-    value: unknown,
-  ): string | number | boolean | Date {
+  private toColumnValue(column: ColumnMetadata, value: unknown): ColumnValue {
     if (typeof value !== 'string' && typeof value !== 'number') {
       throw this.invalidValue(column);
     }
@@ -254,11 +270,13 @@ export class ApiFeatures<T extends ObjectLiteral> {
       return parsed;
     }
     if (type.startsWith('timestamp') || type === 'date') {
-      const parsed = new Date(text);
-      if (text === '' || Number.isNaN(parsed.getTime())) {
+      const parsed = parseUtcDate(text);
+      if (!parsed) {
         throw this.invalidValue(column);
       }
-      return parsed;
+      return parsed.nextDay
+        ? { ...parsed, nextDay: parsed.nextDay }
+        : parsed.start;
     }
     return raw;
   }
@@ -273,7 +291,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
     column: ColumnMetadata,
     operator: string,
     value: string | number,
-  ): (string | number | boolean | Date)[] {
+  ): ColumnValue[] {
     const items = String(value)
       .split(',')
       .map((item) => item.trim());
@@ -368,9 +386,11 @@ export class ApiFeatures<T extends ObjectLiteral> {
       if (value !== undefined && value !== null) {
         const column = this.resolveColumn(field);
         const paramKey = `filter_${column.propertyName}`;
-        this.queryBuilder.andWhere(
-          `${this.entityAlias}.${column.propertyPath} = :${paramKey}`,
-          { [paramKey]: this.toColumnValue(column, value) },
+        this.compare(
+          `${this.entityAlias}.${column.propertyPath}`,
+          'eq',
+          this.toColumnValue(column, value),
+          paramKey,
         );
       }
     });
@@ -388,72 +408,98 @@ export class ApiFeatures<T extends ObjectLiteral> {
     const snakeField = `${this.entityAlias}.${column.propertyPath}`;
 
     if (operator === 'in' || operator === 'nin') {
+      const values = this.toColumnValues(column, operator, value);
+      if (values.some(isDay)) {
+        this.whereInDays(snakeField, operator, values, paramKey);
+        return;
+      }
       const condition = operator === 'in' ? 'IN' : 'NOT IN';
       this.queryBuilder.andWhere(
         `${snakeField} ${condition} (:...${paramKey})`,
-        {
-          [paramKey]: this.toColumnValues(column, operator, value),
-        },
+        { [paramKey]: values },
       );
       return;
     }
 
-    const parsedValue = this.toColumnValue(column, value);
-    switch (operator) {
-      case 'gte':
-        this.queryBuilder.andWhere(`${snakeField} >= :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      case 'gt':
-        this.queryBuilder.andWhere(`${snakeField} > :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      case 'lte':
-        this.queryBuilder.andWhere(`${snakeField} <= :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      case 'lt':
-        this.queryBuilder.andWhere(`${snakeField} < :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      case 'eq':
-        this.queryBuilder.andWhere(`${snakeField} = :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      case 'ne':
-        this.queryBuilder.andWhere(`${snakeField} != :${paramKey}`, {
-          [paramKey]: parsedValue,
-        });
-        break;
-      default:
-        throw new BadRequestException(
-          t('errors.query.invalidOperator', { args: { operator } }),
-        );
+    this.compare(
+      snakeField,
+      operator,
+      this.toColumnValue(column, value),
+      paramKey,
+    );
+  }
+
+  private compare(
+    column: string,
+    operator: string,
+    value: ColumnValue,
+    paramKey: string,
+  ): void {
+    if (!isDay(value)) {
+      this.queryBuilder.andWhere(
+        `${column} ${COMPARISONS[operator]} :${paramKey}`,
+        { [paramKey]: value },
+      );
+      return;
     }
+
+    if (operator === 'eq' || operator === 'ne') {
+      this.whereInDays(
+        column,
+        operator === 'eq' ? 'in' : 'nin',
+        [value],
+        paramKey,
+      );
+      return;
+    }
+    // After a day, or up to and including it, is measured from the start of the next one.
+    const [comparison, bound] = {
+      gte: ['>=', value.start],
+      gt: ['>=', value.nextDay],
+      lte: ['<', value.nextDay],
+      lt: ['<', value.start],
+    }[operator] as [string, Date];
+    this.queryBuilder.andWhere(`${column} ${comparison} :${paramKey}`, {
+      [paramKey]: bound,
+    });
+  }
+
+  private whereInDays(
+    column: string,
+    operator: 'in' | 'nin',
+    values: ColumnValue[],
+    paramKey: string,
+  ): void {
+    const parameters: Record<string, unknown> = {};
+    const matches = values.map((value, index) => {
+      const key = `${paramKey}_${index}`;
+      if (!isDay(value)) {
+        parameters[key] = value;
+        return `${column} = :${key}`;
+      }
+      parameters[key] = value.start;
+      parameters[`${key}_end`] = value.nextDay;
+      return `(${column} >= :${key} AND ${column} < :${key}_end)`;
+    });
+    this.queryBuilder.andWhere(
+      `${operator === 'nin' ? 'NOT ' : ''}(${matches.join(' OR ')})`,
+      parameters,
+    );
   }
 
   dateRange(): this {
-    if (this.queryString.from && this.queryString.to) {
+    const createdAt = `${this.entityAlias}.created_at`;
+    const { from, to } = this.queryString;
+    if (from) {
+      this.queryBuilder.andWhere(`${createdAt} >= :from`, {
+        from: from.start,
+      });
+    }
+    if (to) {
       this.queryBuilder.andWhere(
-        `${this.entityAlias}.created_at BETWEEN :from AND :to`,
-        {
-          from: this.queryString.from,
-          to: this.queryString.to,
-        },
+        `${createdAt} ${to.nextDay ? '<' : '<='} :to`,
+        { to: to.nextDay ?? to.start },
       );
-    } else if (this.queryString.from) {
-      this.queryBuilder.andWhere(`${this.entityAlias}.created_at >= :from`, {
-        from: this.queryString.from,
-      });
-    } else if (this.queryString.to) {
-      this.queryBuilder.andWhere(`${this.entityAlias}.created_at <= :to`, {
-        to: this.queryString.to,
-      });
     }
     return this;
   }
@@ -548,10 +594,6 @@ export class ApiFeatures<T extends ObjectLiteral> {
     await this.paginate();
     const data = await this.queryBuilder.getMany();
     return [data, this.paginationResult?.totalDocs || 0];
-  }
-
-  getQueryBuilder(): SelectQueryBuilder<T> {
-    return this.queryBuilder;
   }
 
   getPaginationResult(): PaginationResult | undefined {

@@ -1,3 +1,5 @@
+import type { UtcDate } from '../utils/utc-date.util.js';
+
 export interface ApiFeaturesOptions {
   page?: number;
   limit?: number;
@@ -5,8 +7,8 @@ export interface ApiFeaturesOptions {
   fields?: string;
   keyword?: string;
   searchFields?: string[];
-  from?: Date;
-  to?: Date;
+  from?: UtcDate;
+  to?: UtcDate;
   filters?: FilterOperator;
   [key: string]: unknown;
 }

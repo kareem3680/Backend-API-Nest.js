@@ -46,18 +46,6 @@ function colorize(text: string, levelColor: string, colored: boolean): string {
   return colored ? `${levelColor}${text}${ansi.reset}` : text;
 }
 
-function formatDate(timestampValue: string): string {
-  return new Date(timestampValue).toLocaleString('en-US', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
-}
-
 function buildNestMessage(entry: LogEntry, colored: boolean): string {
   const {
     level: winstonLevel,
@@ -76,7 +64,6 @@ function buildNestMessage(entry: LogEntry, colored: boolean): string {
     levelColor,
     colored,
   );
-  const formattedDate = formatDate(ts);
   const formattedLogLevel = colorize(
     nestLevel.toUpperCase().padStart(7, ' '),
     levelColor,
@@ -99,7 +86,7 @@ function buildNestMessage(entry: LogEntry, colored: boolean): string {
       : '';
   lastTimestampAt = now;
 
-  return `${pidMessage}${formattedDate} ${formattedLogLevel} ${contextMessage}${output}${timestampDiff}`;
+  return `${pidMessage}${ts} ${formattedLogLevel} ${contextMessage}${output}${timestampDiff}`;
 }
 
 const colored = Boolean(process.stdout.isTTY);

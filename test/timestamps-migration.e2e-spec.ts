@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, getMetadataArgsStorage } from 'typeorm';
+import dataSource from '../src/database/data-source.js';
 import { createE2eApp } from './e2e-app.js';
 import { postgresConnectionOptions } from '../src/config/database.config.js';
 import { MIGRATIONS } from '../src/database/migrations/index.js';
@@ -37,6 +38,10 @@ describe('Timestamps migration (e2e)', () => {
       entities: [],
       migrations,
       migrationsRun: false,
+      extra: {
+        onConnect: (client: { query(sql: string): Promise<unknown> }) =>
+          client.query(`SET TIME ZONE 'Africa/Cairo'`),
+      },
     }).initialize();
 
   const admin = async (sql: string) => {
@@ -164,6 +169,29 @@ describe('Timestamps migration (e2e)', () => {
     );
   });
 
+  it('leaves no application table with a timestamp column without a time zone', async () => {
+    const withoutZone = await rows<{ column: string }>(
+      `SELECT table_name || '.' || column_name AS "column" FROM information_schema.columns
+       WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'`,
+    );
+    expect(withoutZone).toEqual([]);
+
+    const types = dataSource.options.entities as (abstract new () => object)[];
+    const dates = getMetadataArgsStorage().columns.filter(
+      (column) =>
+        types.includes(column.target as (typeof types)[number]) &&
+        (['createDate', 'updateDate', 'deleteDate'].includes(column.mode) ||
+          /^(timestamp|datetime)/.test(String(column.options.type))),
+    );
+    expect(dates.length).toBeGreaterThan(10);
+    for (const { target, propertyName, options } of dates) {
+      expect(
+        options.type,
+        `${(target as { name: string }).name}.${propertyName}`,
+      ).toBe('timestamptz');
+    }
+  });
+
   it('restores the old columns and values when reverted, and migrates again without a shift', async () => {
     await db.undoLastMigration();
     await db.undoLastMigration();
@@ -180,6 +208,10 @@ describe('Timestamps migration (e2e)', () => {
     try {
       const drift = await ctx.dataSource.driver.createSchemaBuilder().log();
       expect(drift.upQueries.map((query) => query.query)).toEqual([]);
+      // The database's own zone is Cairo's; the app's connections are not.
+      expect(await ctx.dataSource.query('SHOW TimeZone')).toEqual([
+        { TimeZone: 'UTC' },
+      ]);
       const user = await ctx.dataSource
         .getRepository(User)
         .findOneByOrFail({ email: 'u0@user.test' });

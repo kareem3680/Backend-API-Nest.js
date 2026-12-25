@@ -12,7 +12,7 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:${NODE_VERSION}-alpine AS runtime
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production TZ=UTC
 # The commit being deployed, for release tracking in NestJS Observe: --build-arg GIT_SHA=$(git rev-parse HEAD)
 ARG GIT_SHA=""
 ENV OBSERVE_SERVICE_VERSION=${GIT_SHA}

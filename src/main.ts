@@ -1,11 +1,12 @@
 import './config/load-env.js';
-import { ConsoleLogger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { appConfig } from './config/configuration.js';
+import { checkTimeZone } from './config/time-zone.js';
 import { LoggerService } from './common/utils/logger.util.js';
+import { IsoConsoleLogger } from './common/utils/iso-console-logger.util.js';
 import { configureApp } from './app.setup.js';
 
 const logger = new LoggerService('Bootstrap');
@@ -18,9 +19,10 @@ let crashing = false;
 
 async function bootstrap(): Promise<void> {
   const isProduction = process.env.NODE_ENV === 'production';
+  checkTimeZone(logger);
 
   app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: new ConsoleLogger({
+    logger: new IsoConsoleLogger({
       json: isProduction,
       logLevels: isProduction
         ? ['fatal', 'error', 'warn', 'log']
