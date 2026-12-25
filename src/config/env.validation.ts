@@ -31,7 +31,7 @@ const IsOptionalOrEmpty = () =>
 
 // Formats the readers do not check themselves. Durations, MAIL_TRANSPORT, TRUST_PROXY and TLS
 // parameters in DATABASE_URL are checked where they are read.
-export class EnvironmentVariables {
+class EnvironmentVariables {
   @IsOptional()
   @IsIn(['development', 'production', 'test'])
   NODE_ENV?: string;

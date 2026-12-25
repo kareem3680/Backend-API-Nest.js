@@ -18,8 +18,7 @@ import {
   type SupportedLocale,
 } from '../../../../i18n/i18n.constants.js';
 
-export const EMAIL_CHANGE_CODE_REQUESTED =
-  'profile.email-change-code-requested';
+const EMAIL_CHANGE_CODE_REQUESTED = 'profile.email-change-code-requested';
 
 export interface EmailChangeCodeRequestedPayload {
   userId: string;

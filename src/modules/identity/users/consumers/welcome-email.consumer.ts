@@ -13,7 +13,7 @@ import {
   type SupportedLocale,
 } from '../../../../i18n/i18n.constants.js';
 
-export const USER_CREATED = 'user.created';
+const USER_CREATED = 'user.created';
 
 export interface UserCreatedPayload {
   userId: string;

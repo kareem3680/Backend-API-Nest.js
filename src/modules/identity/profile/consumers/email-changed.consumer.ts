@@ -15,7 +15,7 @@ import {
   type SupportedLocale,
 } from '../../../../i18n/i18n.constants.js';
 
-export const EMAIL_CHANGED = 'profile.email-changed';
+const EMAIL_CHANGED = 'profile.email-changed';
 
 export interface EmailChangedPayload {
   userId: string;

@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 
-export const MAIL_TRANSPORTS = ['smtp', 'log'] as const;
-export type MailTransportName = (typeof MAIL_TRANSPORTS)[number];
+const MAIL_TRANSPORTS = ['smtp', 'log'] as const;
+type MailTransportName = (typeof MAIL_TRANSPORTS)[number];
 
 export interface EmailConfig {
   transport: MailTransportName;

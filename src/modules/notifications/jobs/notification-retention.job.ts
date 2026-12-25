@@ -6,7 +6,7 @@ import { NotificationCache } from '../cache/notification.cache.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { AppMetrics } from '../../../shared/observability/app-metrics.service.js';
 
-export const NOTIFICATION_RETENTION_DAYS = 90;
+const NOTIFICATION_RETENTION_DAYS = 90;
 const DELETE_BATCH_SIZE = 1000;
 
 @Injectable()

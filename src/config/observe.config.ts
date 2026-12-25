@@ -3,7 +3,7 @@ import type { ObserveOptions } from '@nestjs/observe';
 import type { Request } from '../common/interfaces/request.interface.js';
 import { HEALTH_PATHS } from '../common/constants/index.js';
 
-export const OBSERVE_SERVICE_ID = 'api-postgre-sql';
+const OBSERVE_SERVICE_ID = 'api-postgre-sql';
 
 // Expected outcomes: reported without their span tree, to keep event usage down.
 const SKIPPED_SPAN_STATUSES = [400, 401, 403, 404];

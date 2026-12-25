@@ -34,7 +34,7 @@ const LOCAL_ORIGINS = [
 
 // Browser origins allowed by HTTP CORS and Socket.io, both with credentials. Only an explicit
 // development or test environment falls back to localhost, so a server never does by omission.
-export const parseAllowedOrigins = (
+const parseAllowedOrigins = (
   value: string | undefined,
   nodeEnv: string | undefined,
 ): string[] => {

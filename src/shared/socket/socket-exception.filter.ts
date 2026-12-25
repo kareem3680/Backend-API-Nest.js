@@ -45,7 +45,8 @@ export class SocketExceptionFilter extends BaseWsExceptionFilter {
 }
 
 // Refusals from @nestjs/authentication and @nestjs/authorization carry their status code, and so
-// do the HTTP exceptions of services and pipes shared with the routes; a session reason (deactivated, suspended...) keeps its own text under AUTH_FAILED.
+// do the HTTP exceptions of services and pipes shared with the routes. A session reason
+// (deactivated, suspended...) keeps its own text under AUTH_FAILED.
 const errorOf = (
   exception: unknown,
 ): { code: SocketErrorCode; key?: I18nKey } => {

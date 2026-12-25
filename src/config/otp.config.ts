@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { refusePublishedSecret } from './published-secrets.js';
 
-export const OTP_HMAC_SECRET_MIN_BYTES = 32;
+const OTP_HMAC_SECRET_MIN_BYTES = 32;
 
 /**
  * The key one-time codes are hashed with. Required everywhere, test included, with no

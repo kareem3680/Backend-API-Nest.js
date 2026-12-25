@@ -4,7 +4,7 @@ import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export const PASSWORD_MIN_LENGTH = 8;
 // Bounds the hashing work a single request can cause.
-export const PASSWORD_MAX_LENGTH = 128;
+const PASSWORD_MAX_LENGTH = 128;
 
 /** The rule for every password that gets stored: API requests and the seeded super admin alike. */
 export const IsNewPassword = () =>
