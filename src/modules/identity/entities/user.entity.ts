@@ -46,7 +46,7 @@ export class User {
   @Column({ type: 'varchar', select: false })
   password!: string;
 
-  @Column({ type: 'timestamp', nullable: true, name: 'changed_password_at' })
+  @Column({ type: 'timestamptz', nullable: true, name: 'changed_password_at' })
   changedPasswordAt!: Date | null;
 
   // Raised whenever the account's sessions end; tokens of an earlier version are refused.
@@ -70,7 +70,7 @@ export class User {
   jobId!: number | null;
 
   @Column({
-    type: 'timestamp',
+    type: 'timestamptz',
     default: () => 'CURRENT_TIMESTAMP',
     name: 'hire_date',
   })
@@ -79,10 +79,10 @@ export class User {
   @Column({ type: 'uuid', nullable: true, name: 'company_id' })
   companyId!: string | null;
 
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt!: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
   updatedAt!: Date;
 
   @ManyToOne(() => Company, (company) => company.users)

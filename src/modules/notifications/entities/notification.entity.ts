@@ -41,10 +41,10 @@ export class Notification {
   @Column({ type: 'uuid', nullable: true, name: 'company_id' })
   companyId!: string | null;
 
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt!: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
   updatedAt!: Date;
 
   @ManyToOne(() => User, { onDelete: 'SET NULL' })

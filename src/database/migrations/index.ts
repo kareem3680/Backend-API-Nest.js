@@ -9,6 +9,7 @@ import { ForeignKeysAndUniqueIndexes1796493057686 } from './1796493057686-Foreig
 import { VerificationCodes1798123900708 } from './1798123900708-VerificationCodes.js';
 import { NormalizeUserEmails1798128114729 } from './1798128114729-NormalizeUserEmails.js';
 import { SessionVersion1798214400001 } from './1798214400001-SessionVersion.js';
+import { TimestampsWithTimeZone1798214400002 } from './1798214400002-TimestampsWithTimeZone.js';
 
 export const MIGRATIONS = [
   InitialSchema1796395123001,
@@ -22,4 +23,5 @@ export const MIGRATIONS = [
   VerificationCodes1798123900708,
   NormalizeUserEmails1798128114729,
   SessionVersion1798214400001,
+  TimestampsWithTimeZone1798214400002,
 ];
