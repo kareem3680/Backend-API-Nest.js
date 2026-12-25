@@ -12,6 +12,8 @@ const PUBLISHED_SECRETS = [
   'your-super-secret-jwt-key',
   'replace-with-a-random-secret-of-at-least-32-bytes',
   'replace-with-another-random-secret-of-at-least-32-bytes',
+  'your_jwt_secret_key_here',
+  'your_otp_hmac_secret_here',
 ];
 const PUBLISHED_PASSWORDS = [
   'Admin@123456',

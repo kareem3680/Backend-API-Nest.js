@@ -40,20 +40,22 @@ npm run start:dev           # http://localhost:8000/api/v1
 
 In `.env`:
 
-1. Point `DATABASE_URL` at an existing, empty database, with its password.
-2. Set `JWT_SECRET` and `OTP_HMAC_SECRET` to two different values from `openssl rand -base64 32`. They are empty in the example, and the app refuses to start with values published in this repository.
+1. Set `DATABASE_URL` (or the `DB_*` values) to an existing, empty database.
+2. Set `JWT_SECRET` and `OTP_HMAC_SECRET` to two different values from `openssl rand -base64 32`. The app refuses to start without them.
 3. Set `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` (your own password).
-4. Empty the `OBSERVE_*` and `FIREBASE_*` values you do not use.
+
+Everything else has a working default. Push notifications, email and telemetry stay off until you set their values.
 
 To run everything in containers instead, see [Local stack with compose](docs/deployment.md#local-stack-with-compose).
 
 ## Environment variables
 
-`.env.example` has a sample of each. Value rules are in [Environment rules](docs/deployment.md#environment-rules).
+`.env.example` lists them all, with every secret left empty. Value rules are in [Environment rules](docs/deployment.md#environment-rules).
 
 | Name                             | Required       | Purpose                                                           |
 | -------------------------------- | -------------- | ----------------------------------------------------------------- |
 | `NODE_ENV`                       | No             | `development` (default), `production` or `test`                   |
+| `TZ`                             | No             | Time zone (default `UTC`; production refuses any other)           |
 | `PORT`                           | No             | HTTP port (default 8000)                                          |
 | `ALLOWED_ORIGINS`                | Yes            | Frontend origins, comma-separated (dev and test: localhost)       |
 | `TRUST_PROXY`                    | No             | Reverse proxies in front of the app (default 1)                   |
