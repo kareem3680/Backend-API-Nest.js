@@ -1494,7 +1494,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"\",\n    \"email\": \"\",\n    \"phone\": \"\",\n    \"password\": \"\",\n    \"passwordConfirmation\": \"\",\n    \"position\": \"\",\n    \"role\": \"\",\n    \"companyId\": \"{{companyId}}\"\n}",
+              "raw": "{\n    \"name\": \"Sample User\",\n    \"email\": \"sample.user@example.com\",\n    \"phone\": \"+201000000000\",\n    \"password\": \"SamplePass1\",\n    \"passwordConfirmation\": \"SamplePass1\",\n    \"position\": \"Accountant\",\n    \"role\": \"user\",\n    \"companyId\": \"{{companyId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1673,7 +1673,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"role\": \"\"\n}",
+              "raw": "{\n    \"role\": \"user\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
