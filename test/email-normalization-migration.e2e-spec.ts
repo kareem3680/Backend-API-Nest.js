@@ -1,5 +1,8 @@
 import { randomUUID } from 'crypto';
+import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { PasswordHasher } from '@nestjs/authentication';
+import { createE2eApp } from './e2e-app.js';
 import { postgresConnectionOptions } from '../src/config/database.config.js';
 import { MIGRATIONS } from '../src/database/migrations/index.js';
 
@@ -82,6 +85,10 @@ describe('Email normalization migration (e2e)', () => {
     await user(ids.spaced, '  spaced@user.test ', '2026-01-03');
     await user(ids.firstDup, 'Dup@User.test', '2026-01-04');
     await user(ids.secondDup, ' dup@user.test', '2026-01-05');
+    await db.query(`UPDATE users SET password = $1 WHERE id = $2`, [
+      await new PasswordHasher({ logN: 10 }).hash('Passw0rd'),
+      ids.mixed,
+    ]);
     await db.query(
       `INSERT INTO verification_codes (user_id, purpose, code_hash, expires_at, new_email) VALUES ($1, 'email-change', 'h', now(), ' New.Address@User.TEST')`,
       [ids.clean],
@@ -154,5 +161,29 @@ describe('Email normalization migration (e2e)', () => {
     await db.runMigrations();
     expect(await indexExists()).toBe(true);
     expect(await lastMigration()).toBe('NormalizeUserEmails1798128114729');
+  });
+
+  it('lets an account stored in mixed case log in through the API afterwards, in any casing', async () => {
+    const ctx = await createE2eApp({ DATABASE_URL: url });
+    try {
+      const logIn = (email: string, password = 'Passw0rd') =>
+        request(ctx.app.getHttpServer())
+          .post('/api/v1/auth/log-in')
+          .send({ email, password });
+
+      for (const email of [
+        'Mixed.Case@User.TEST',
+        'mixed.case@user.test',
+        ' MIXED.CASE@USER.TEST ',
+      ]) {
+        const res = await logIn(email).expect(201);
+        expect(
+          (res.body as { data: { user: { id: string } } }).data.user.id,
+        ).toBe(ids.mixed);
+      }
+      await logIn('mixed.case@user.test', 'Wrong-Passw0rd').expect(401);
+    } finally {
+      await ctx.app.close();
+    }
   });
 });

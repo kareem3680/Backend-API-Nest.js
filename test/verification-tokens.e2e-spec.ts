@@ -1,6 +1,8 @@
+import { randomBytes } from 'crypto';
 import request from 'supertest';
-import { io } from 'socket.io-client';
+import { io, Socket } from 'socket.io-client';
 import { PasswordHasher } from '@nestjs/authentication';
+import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
 import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { VerificationCode } from '../src/modules/identity/entities/verification-code.entity.js';
@@ -542,6 +544,75 @@ describe('Verification tokens (e2e)', () => {
       http().post(api('/auth/refresh')).send({ refreshToken });
     const me = (accessToken: string) =>
       http().get(api('/profile/me')).set(bearer(accessToken));
+    const openSocket = async (accessToken: string): Promise<Socket> => {
+      const socket = io(ctx.url.replace('[::1]', '127.0.0.1'), {
+        auth: { token: accessToken },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+      await new Promise<void>((resolve, reject) => {
+        socket.on('connect', () => resolve());
+        socket.on('connect_error', reject);
+      });
+      return socket;
+    };
+    const ping = (socket: Socket) => {
+      const pong = new Promise<{ message: string }>((resolve) =>
+        socket.once(SOCKET_EVENTS.PONG, resolve),
+      );
+      socket.emit(SOCKET_EVENTS.PING);
+      return pong;
+    };
+
+    it('a reset closes a socket that is already open, and its token cannot connect again', async () => {
+      const { user } = await account('reset-socket');
+      const before = await session(user.email!);
+      const socket = await openSocket(before.accessToken);
+      expect((await ping(socket)).message).toBe('pong');
+      const disconnected = new Promise<string>((resolve) =>
+        socket.on('disconnect', resolve),
+      );
+
+      await resetPassword(user, await resetToken(user)).expect(200);
+
+      expect(await disconnected).toBe('io server disconnect');
+      expect(socket.connected).toBe(false);
+      socket.close();
+      const retry = io(ctx.url.replace('[::1]', '127.0.0.1'), {
+        auth: { token: before.accessToken },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+      const error = await new Promise<Error & { data?: unknown }>((resolve) =>
+        retry.on('connect_error', resolve),
+      );
+      retry.close();
+      expect(error.data).toEqual({ code: 'AUTH_FAILED', statusCode: 401 });
+    });
+
+    it('an email change keeps an open socket connected and answering', async () => {
+      const { user } = await account('change-socket');
+      const before = await session(user.email!);
+      const auth = bearer(before.accessToken);
+      const socket = await openSocket(before.accessToken);
+      let disconnected = false;
+      socket.on('disconnect', () => (disconnected = true));
+
+      await changeEmail(
+        auth,
+        await emailToken(auth, newAddress('change-socket')),
+      ).expect(200);
+
+      try {
+        expect((await ping(socket)).message).toBe('pong');
+        expect(socket.connected).toBe(true);
+        expect(disconnected).toBe(false);
+      } finally {
+        socket.close();
+      }
+    });
 
     it('a reset ends every earlier session; the new password and the returned session work', async () => {
       const { user } = await account('reset-sessions');
@@ -932,6 +1003,280 @@ describe('Verification tokens (e2e)', () => {
 
       await changeEmail(auth, token).expect(400);
       expect(await emailOf(user)).toBe(user.email);
+    });
+  });
+
+  // Each round fires concurrent requests for one user. Earlier requests are moved 3 minutes back
+  // between rounds, past the cooldown but inside the hour.
+  describe('concurrent code requests', () => {
+    const CONCURRENT = 4;
+    const requestCount = async (user: User, purpose: string) =>
+      (
+        (await ctx.dataSource.query(
+          `SELECT count(*)::int AS n FROM verification_requests WHERE user_id = $1 AND purpose = $2`,
+          [user.id, purpose],
+        )) as { n: number }[]
+      )[0].n;
+    const pastCooldown = async (user: User) => {
+      await ctx.dataSource.query(
+        `UPDATE verification_requests SET requested_at = requested_at - interval '3 minutes' WHERE user_id = $1`,
+        [user.id],
+      );
+      await resetRateLimits(ctx.app.get(CacheService));
+    };
+    const mailsArrive = (count: () => number, expected: number) =>
+      waitFor(() => Promise.resolve(count() >= expected ? count() : undefined));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
+
+    it('accepts one email-change request per round and none past 5 an hour', async () => {
+      const { user, auth } = await account('concurrent-email');
+      const targets: string[] = [];
+      const sent = () =>
+        targets.reduce((n, target) => n + emailCodeMails(target).length, 0);
+      const round = () =>
+        Promise.all(
+          Array.from({ length: CONCURRENT }, () => {
+            const target = newAddress('concurrent-email');
+            targets.push(target);
+            return requestEmailChange(auth, target);
+          }),
+        );
+
+      for (let accepted = 1; accepted <= 5; accepted++) {
+        const statuses = (await round())
+          .map((res) => res.status)
+          .sort((a, b) => a - b);
+        expect(statuses).toEqual([201, 429, 429, 429]);
+        expect(await requestCount(user, 'email-change')).toBe(accepted);
+        await mailsArrive(sent, accepted);
+        await pastCooldown(user);
+      }
+
+      const statuses = (await round()).map((res) => res.status);
+      expect(statuses).toEqual([429, 429, 429, 429]);
+      expect(await requestCount(user, 'email-change')).toBe(5);
+      await settle();
+      expect(sent()).toBe(5);
+    });
+
+    it('records one reset request per round and none past 5 an hour, with the same answer to all', async () => {
+      const { user } = await account('concurrent-reset');
+      const sent = () =>
+        ctx.mailbox.filter({ to: user.email!, template: 'reset-code' }).length;
+      const round = () =>
+        Promise.all(
+          Array.from({ length: CONCURRENT }, () =>
+            http()
+              .post(api('/forget-password/send-reset-code'))
+              .send({ email: user.email }),
+          ),
+        );
+
+      for (let accepted = 1; accepted <= 5; accepted++) {
+        const statuses = (await round()).map((res) => res.status);
+        expect(statuses).toEqual([201, 201, 201, 201]);
+        expect(await requestCount(user, 'password-reset')).toBe(accepted);
+        await mailsArrive(sent, accepted);
+        await pastCooldown(user);
+      }
+
+      const statuses = (await round()).map((res) => res.status);
+      expect(statuses).toEqual([201, 201, 201, 201]);
+      expect(await requestCount(user, 'password-reset')).toBe(5);
+      await settle();
+      expect(sent()).toBe(5);
+    });
+  });
+
+  // Every row the outbox stores is copied by a trigger, because delivered rows are deleted.
+  describe('secrets in outbox rows and error bodies', () => {
+    beforeAll(async () => {
+      await ctx.dataSource.query(
+        `CREATE TABLE e2e_outbox_rows (topic text, payload jsonb, headers jsonb)`,
+      );
+      await ctx.dataSource.query(
+        `CREATE FUNCTION e2e_copy_outbox_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO e2e_outbox_rows VALUES (NEW.topic, NEW.payload, NEW.headers); RETURN NEW; END $$`,
+      );
+      await ctx.dataSource.query(
+        `CREATE TRIGGER e2e_copy_outbox_row AFTER INSERT ON nest_outbox.messages FOR EACH ROW EXECUTE FUNCTION e2e_copy_outbox_row()`,
+      );
+    });
+
+    afterAll(async () => {
+      await ctx.dataSource.query(
+        `DROP TRIGGER IF EXISTS e2e_copy_outbox_row ON nest_outbox.messages`,
+      );
+      await ctx.dataSource.query(`DROP FUNCTION IF EXISTS e2e_copy_outbox_row`);
+      await ctx.dataSource.query(`DROP TABLE IF EXISTS e2e_outbox_rows`);
+    });
+
+    const expectNoSecrets = (text: string, secrets: string[]) => {
+      for (const secret of secrets) {
+        const found = /^\d{6}$/.test(secret)
+          ? new RegExp(`(?<!\\d)${secret}(?!\\d)`).test(text)
+          : text.includes(secret);
+        expect(found, `a secret appears in: ${text}`).toBe(false);
+      }
+    };
+    const envSecrets = () => [
+      process.env.JWT_SECRET!,
+      process.env.OTP_HMAC_SECRET!,
+    ];
+
+    it('keeps codes, tokens, passwords and secrets out of both flows', async () => {
+      const { user, auth } = await account('secrets');
+      const { accessToken } = await tokensFor(ctx, user);
+      const target = newAddress('secrets');
+      // Well formed, so it reaches the services rather than stopping at validation.
+      const forged = randomBytes(32).toString('base64url');
+      const errors: string[] = [];
+      const failed = async (res: request.Test, status: number) =>
+        errors.push(JSON.stringify((await res.expect(status)).body));
+
+      // Email change.
+      await failed(
+        http()
+          .post(api('/profile/me/send-email-code'))
+          .set(auth)
+          .send({ newEmail: target, currentPassword: 'Wrong-Passw0rd' }),
+        401,
+      );
+      await failed(requestEmailChange(auth, user.email!), 400);
+      await requestEmailChange(auth, target).expect(201);
+      const emailCodeValue = await emailCode(target);
+      await failed(
+        http()
+          .post(api('/profile/me/verify-email-code'))
+          .set(auth)
+          .send({ code: emailCodeValue === '000000' ? '111111' : '000000' }),
+        401,
+      );
+      const verified = await http()
+        .post(api('/profile/me/verify-email-code'))
+        .set(auth)
+        .send({ code: emailCodeValue })
+        .expect(201);
+      const emailTok = (verified.body as { verificationToken: string })
+        .verificationToken;
+      await failed(changeEmail(auth, `${emailTok}x`), 400);
+      await failed(changeEmail(auth, forged), 400);
+      await failed(
+        http()
+          .put(api('/profile/me/change-email'))
+          .set(auth)
+          .send({ verificationToken: emailTok, extra: emailTok }),
+        400,
+      );
+      await changeEmail(auth, emailTok).expect(200);
+      await waitFor(() =>
+        Promise.resolve(
+          ctx.mailbox.find({ to: user.email!, template: 'email-changed' }),
+        ),
+      );
+      await resetRateLimits(ctx.app.get(CacheService));
+
+      // Password reset, on the new address.
+      await http()
+        .post(api('/forget-password/send-reset-code'))
+        .send({ email: target })
+        .expect(201);
+      const resetMail = await waitFor(() =>
+        Promise.resolve(
+          ctx.mailbox.find({ to: target, template: 'reset-code' }),
+        ),
+      );
+      const resetCode = codeIn(resetMail.text!);
+      await failed(
+        http()
+          .post(api('/forget-password/verify-reset-code'))
+          .send({
+            email: target,
+            resetCode: resetCode === '000000' ? '111111' : '000000',
+          }),
+        401,
+      );
+      const resetVerified = await http()
+        .post(api('/forget-password/verify-reset-code'))
+        .send({ email: target, resetCode })
+        .expect(201);
+      const resetTok = (resetVerified.body as { verificationToken: string })
+        .verificationToken;
+      await resetRateLimits(ctx.app.get(CacheService));
+      await failed(
+        http().put(api('/forget-password/reset-password')).send({
+          email: target,
+          verificationToken: resetTok,
+          newPassword: 'Changed-Passw0rd',
+          confirmNewPassword: 'Other-Passw0rd',
+        }),
+        400,
+      );
+      await failed(
+        http().put(api('/forget-password/reset-password')).send({
+          email: target,
+          verificationToken: resetTok,
+          newPassword: 'Qz7',
+          confirmNewPassword: 'Qz7',
+        }),
+        400,
+      );
+      await failed(
+        http()
+          .put(api('/forget-password/reset-password'))
+          .send({
+            email: target,
+            verificationToken: `${resetTok}x`,
+            newPassword: 'Changed-Passw0rd',
+            confirmNewPassword: 'Changed-Passw0rd',
+          }),
+        400,
+      );
+      await failed(
+        http().put(api('/forget-password/reset-password')).send({
+          email: target,
+          verificationToken: forged,
+          newPassword: 'Changed-Passw0rd',
+          confirmNewPassword: 'Changed-Passw0rd',
+        }),
+        400,
+      );
+      await http()
+        .put(api('/forget-password/reset-password'))
+        .send({
+          email: target,
+          verificationToken: resetTok,
+          newPassword: 'Changed-Passw0rd',
+          confirmNewPassword: 'Changed-Passw0rd',
+        })
+        .expect(200);
+
+      const rows = (await ctx.dataSource.query(
+        `SELECT topic, payload, headers FROM e2e_outbox_rows`,
+      )) as { topic: string }[];
+      expect(rows.map((row) => row.topic).sort()).toEqual([
+        'password.reset-code-requested',
+        'profile.email-change-code-requested',
+        'profile.email-changed',
+      ]);
+      expect(errors).toHaveLength(11);
+      const secrets = [
+        emailCodeValue,
+        resetCode,
+        emailTok,
+        resetTok,
+        forged,
+        accessToken,
+        'Passw0rd',
+        'Wrong-Passw0rd',
+        'Changed-Passw0rd',
+        'Other-Passw0rd',
+        'Qz7',
+        ...envSecrets(),
+      ];
+      expectNoSecrets(JSON.stringify(rows), secrets);
+      for (const body of errors) {
+        expectNoSecrets(body, secrets);
+      }
     });
   });
 
