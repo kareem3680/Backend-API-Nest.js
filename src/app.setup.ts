@@ -17,16 +17,12 @@ export function configureApp(app: NestExpressApplication): void {
   app.use(helmet());
   app.use(compression());
 
-  const allowedOrigins = config.allowedOrigins
-    .split(',')
-    .map((origin) => origin.trim());
-
   app.enableCors({
-    origin: allowedOrigins,
+    origin: config.allowedOrigins,
     credentials: true,
   });
   app.useWebSocketAdapter(
-    new SocketIoAdapter(app, allowedOrigins, redisConfig(configService)),
+    new SocketIoAdapter(app, config.allowedOrigins, redisConfig(configService)),
   );
 
   app.enableVersioning({
