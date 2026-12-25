@@ -239,7 +239,6 @@ export class CompaniesService {
     await this.companiesRepository.update(id, {
       active: false,
       updatedBy: userId,
-      legalState: 'suspended',
     });
 
     const companyUsers = await this.userRepository.find({
@@ -267,7 +266,6 @@ export class CompaniesService {
     await this.companiesRepository.update(id, {
       active: true,
       updatedBy: userId,
-      legalState: 'active',
     });
 
     this.logger.info('Company activated', { id });

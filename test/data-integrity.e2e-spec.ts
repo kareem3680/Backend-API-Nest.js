@@ -312,6 +312,23 @@ describe('Data integrity (e2e)', () => {
         .send({ email: deactivatedMember.email, password: 'Passw0rd' })
         .expect(401);
     });
+
+    it.each(['Expired', 'under-liquidation', 'active'])(
+      'keeps the legal state %s through suspension and reactivation',
+      async (legalState) => {
+        const companies = ctx.dataSource.getRepository(Company);
+        await companies.update(company.id, { legalState });
+
+        await toggle('deactivate');
+        expect(
+          (await companies.findOneByOrFail({ id: company.id })).legalState,
+        ).toBe(legalState);
+
+        await toggle('activate');
+        const reactivated = await companies.findOneByOrFail({ id: company.id });
+        expect(reactivated).toMatchObject({ active: true, legalState });
+      },
+    );
   });
 
   describe('user creation', () => {
