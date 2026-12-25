@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { refusePublishedSecret } from './published-secrets.js';
 
 export const OTP_HMAC_SECRET_MIN_BYTES = 32;
 
@@ -16,6 +17,7 @@ export const otpHmacSecret = (configService: ConfigService): string => {
       `OTP_HMAC_SECRET must be at least ${OTP_HMAC_SECRET_MIN_BYTES} bytes`,
     );
   }
+  refusePublishedSecret('OTP_HMAC_SECRET', secret);
   if (secret === configService.get<string>('JWT_SECRET')) {
     throw new Error('OTP_HMAC_SECRET must differ from JWT_SECRET');
   }

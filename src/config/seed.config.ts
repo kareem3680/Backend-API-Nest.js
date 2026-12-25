@@ -6,6 +6,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../common/utils/password-policy.util.js';
 import { IsAccountEmail } from '../common/utils/email.util.js';
+import { isPublishedAdminPassword } from './published-secrets.js';
 
 // The same rules as an account created through the API.
 export class SuperAdminSeedConfig {
@@ -43,6 +44,14 @@ export const superAdminSeedConfig = (
   if (invalid.length > 0) {
     throw new Error(
       `Missing or invalid ${invalid.join(', ')}: the password needs at least ${PASSWORD_MIN_LENGTH} characters with a letter and a number`,
+    );
+  }
+  if (
+    configService.get<string>('NODE_ENV') === 'production' &&
+    isPublishedAdminPassword(config.password)
+  ) {
+    throw new Error(
+      `${ENV_KEYS.password} is a published example value: choose your own password`,
     );
   }
   return config;

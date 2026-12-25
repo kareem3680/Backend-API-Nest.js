@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import type { Duration } from '@nestjs/authentication';
+import { refusePublishedSecret } from './published-secrets.js';
 
 export interface JwtConfig {
   secret: string;
@@ -13,6 +14,7 @@ const requireSecret = (secret: string | undefined): string => {
   if (!secret) {
     throw new Error('JWT_SECRET must be set');
   }
+  refusePublishedSecret('JWT_SECRET', secret);
   return secret;
 };
 

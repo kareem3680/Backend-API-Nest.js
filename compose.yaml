@@ -9,7 +9,7 @@ x-app: &app
     # development: readable logs and error details for local work; the local database has no TLS.
     NODE_ENV: development
     PORT: '8000'
-    DATABASE_URL: postgres://app:app@postgres:5432/app
+    DATABASE_URL: postgres://app:${LOCAL_POSTGRES_PASSWORD:?Set LOCAL_POSTGRES_PASSWORD (letters and digits, e.g. openssl rand -hex 16)}@postgres:5432/app
     REDIS_URL: redis://redis:6379
     JWT_SECRET: ${LOCAL_JWT_SECRET:?Set LOCAL_JWT_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
     OTP_HMAC_SECRET: ${LOCAL_OTP_HMAC_SECRET:?Set LOCAL_OTP_HMAC_SECRET (32+ bytes, e.g. openssl rand -base64 32)}
@@ -25,9 +25,9 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      # Local-only credentials: the database is reachable only on the compose network.
+      # Reachable only on the compose network; the password still comes from your shell or .env.
       POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_PASSWORD:?Set LOCAL_POSTGRES_PASSWORD (letters and digits, e.g. openssl rand -hex 16)}
       POSTGRES_DB: app
     volumes:
       - postgres-data:/var/lib/postgresql/data
