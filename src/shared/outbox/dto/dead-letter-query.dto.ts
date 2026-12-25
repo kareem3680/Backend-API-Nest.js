@@ -7,6 +7,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { MAX_PAGE } from '../../../common/dto/pagination.dto.js';
 
 export class DeadLetterQueryDto {
   @IsOptional()
@@ -18,6 +19,7 @@ export class DeadLetterQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_PAGE)
   page: number = 1;
 
   @IsOptional()

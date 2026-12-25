@@ -7,6 +7,7 @@ import {
   ApiFeaturesOptions,
   FilterOperator,
 } from '../interfaces/api-features-options.interface.js';
+import { MAX_PAGE } from '../dto/pagination.dto.js';
 import { PaginationResult } from '../interfaces/pagination-result.interface.js';
 import { parseUtcDate, type UtcDate } from './utc-date.util.js';
 
@@ -81,11 +82,16 @@ export class ApiFeatures<T extends ObjectLiteral> {
     searchFields: string[] = [],
   ): ApiFeatures<T> {
     const page = ApiFeatures.toPositiveInt(query.page) ?? 1;
+    if (page > MAX_PAGE) {
+      throw new BadRequestException(
+        t('errors.query.invalidValue', { args: { field: 'page' } }),
+      );
+    }
     const requestedLimit = ApiFeatures.toPositiveInt(query.limit) ?? 10;
     const limit = Math.min(requestedLimit, ApiFeatures.MAX_LIMIT);
-    const sort = query.sort as string;
-    const fields = query.fields as string;
-    const keyword = query.keyword as string;
+    const sort = ApiFeatures.toText(query.sort, 'sort');
+    const fields = ApiFeatures.toText(query.fields, 'fields');
+    const keyword = ApiFeatures.toText(query.keyword, 'keyword');
     // The search columns are fixed by each list; a client cannot choose them.
     if ('searchFields' in query) {
       throw new BadRequestException(
@@ -108,14 +114,15 @@ export class ApiFeatures<T extends ObjectLiteral> {
       const match = key.match(/^filters\[(.+?)\]\[(.+?)\]$/);
       if (match) {
         const [, field, operator] = match;
-        if (!filters) filters = {};
-        if (!filters[field]) filters[field] = {};
+        // No prototype: a field named __proto__ would otherwise write to every object.
+        filters ??= Object.create(null) as FilterOperator;
+        filters[field] ??= Object.create(null) as FilterOperator[string];
         // Kept as sent, a string or, when repeated, an array: values are typed per column later.
         filters[field][operator] = query[key] as string | string[];
       }
     });
 
-    const dynamicFilters: Record<string, unknown> = {};
+    const dynamicFilters = Object.create(null) as Record<string, unknown>;
     Object.keys(query).forEach((key) => {
       if (
         ![
@@ -159,6 +166,16 @@ export class ApiFeatures<T extends ObjectLiteral> {
       );
     }
     return date;
+  }
+
+  // A repeated parameter arrives as an array.
+  private static toText(value: unknown, param: string): string | undefined {
+    if (value === undefined || typeof value === 'string') {
+      return value;
+    }
+    throw new BadRequestException(
+      t('errors.query.invalidValue', { args: { field: param } }),
+    );
   }
 
   private static toPositiveInt(value: unknown): number | undefined {
@@ -347,7 +364,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
   }
 
   filterByFields(): this {
-    const filterFields: Record<string, unknown> = {};
+    const filterFields = Object.create(null) as Record<string, unknown>;
 
     Object.keys(this.queryString).forEach((key) => {
       if (key.includes('[') || key.includes(']')) {

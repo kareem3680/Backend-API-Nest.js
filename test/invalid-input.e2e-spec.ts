@@ -103,4 +103,39 @@ describe('Input the database cannot store (e2e)', () => {
     ).toBe('Accountant');
     expect(positionOf(await update({ role: 'user' }))).toBe('Accountant');
   });
+
+  describe('list queries', () => {
+    const get = (path: string) =>
+      request(ctx.app.getHttpServer()).get(`/api/v1${path}`).set(auth);
+
+    it.each(['/companies', '/admin-dashboard'])(
+      'keeps a filter on __proto__ out of every other object: %s',
+      async (path) => {
+        const res = await get(`${path}?filters[__proto__][eq]=polluted`).expect(
+          400,
+        );
+        expect((res.body as { message: string }).message).toBe(
+          'Invalid field: __proto__',
+        );
+        expect(({} as Record<string, unknown>).eq).toBeUndefined();
+      },
+    );
+
+    it.each([
+      '/companies?sort=name&sort=id',
+      '/companies?fields=name&fields=id',
+      '/companies?keyword=a&keyword=b',
+      '/companies?page=99999999999999999999',
+      '/admin-dashboard?page=99999999999999999999',
+      '/notifications?page=99999999999999999999',
+      '/outbox/dead-letters?page=9999999999999999',
+    ])('refuses %s', async (path) => {
+      await get(path).expect(400);
+    });
+
+    it('answers an empty page far past the last one', async () => {
+      const res = await get('/companies?page=1000000000&limit=100').expect(200);
+      expect((res.body as { data: { results: number } }).data.results).toBe(0);
+    });
+  });
 });

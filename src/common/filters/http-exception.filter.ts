@@ -36,6 +36,9 @@ const INVALID_BYTE_SEQUENCE = '22021';
 const hasUnstorableText = (exception: unknown): boolean =>
   exception instanceof QueryFailedError &&
   (exception.driverError as { code?: string }).code === INVALID_BYTE_SEQUENCE;
+// A JSON syntax error quotes the body, which may hold a password.
+const QUOTES_BODY = /^Unexpected token .* is not valid JSON$/s;
+const EMAIL = /[^\s"@]{1,64}@[^\s"@]+/g;
 const ROUTE_NOT_FOUND = /^Cannot ([A-Z]+) (\S+)$/;
 
 @Catch()
@@ -83,10 +86,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
       errorStack = exception.stack;
     }
 
+    if (QUOTES_BODY.test(message)) {
+      message = 'Bad Request';
+    }
+
     const isDevelopment =
       this.configService.get<string>('NODE_ENV') === 'development';
 
-    const logMessage = `${request.method} ${requestPath(request.url)} ${statusCode} - ${message}`;
+    const logMessage =
+      `${request.method} ${requestPath(request.url)} ${statusCode} - ${message}`.replace(
+        EMAIL,
+        '[email]',
+      );
     if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(logMessage, { stack: errorStack });
     } else {

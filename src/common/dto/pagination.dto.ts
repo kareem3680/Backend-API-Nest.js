@@ -8,11 +8,15 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
+// Keeps the row offset within what PostgreSQL accepts.
+export const MAX_PAGE = 1_000_000_000;
+
 export class PaginationDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_PAGE)
   page: number = 1;
 
   @IsOptional()
