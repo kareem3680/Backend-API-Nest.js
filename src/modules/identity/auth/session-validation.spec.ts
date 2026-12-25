@@ -3,6 +3,7 @@ import {
   getTokenSessionError,
   PASSWORD_VERSION_CLAIM,
   SESSION_ERRORS,
+  SESSION_VERSION_CLAIM,
   SIGNED_IN_AT_CLAIM,
 } from './session-validation.js';
 import { User } from '../entities/user.entity.js';
@@ -154,6 +155,25 @@ describe('getSessionError', () => {
     ).toBe(SESSION_ERRORS.PASSWORD_CHANGED);
     expect(
       getTokenSessionError(user, { ...claims, [PASSWORD_VERSION_CLAIM]: '0' }),
+    ).toBeNull();
+  });
+
+  it('refuses a token of a session version that ended', () => {
+    const user = buildUser({ sessionVersion: 2 });
+    const errorAt = (version?: number) =>
+      getTokenSessionError(user, {
+        iat: now(),
+        [SESSION_VERSION_CLAIM]: version,
+      });
+
+    expect(errorAt(2)).toBeNull();
+    expect(errorAt(1)).toBe(SESSION_ERRORS.ENDED);
+    expect(errorAt(undefined)).toBe(SESSION_ERRORS.ENDED);
+  });
+
+  it('accepts a token issued before session versions until the first session end', () => {
+    expect(
+      getTokenSessionError(buildUser({ sessionVersion: 0 }), { iat: now() }),
     ).toBeNull();
   });
 });

@@ -269,7 +269,8 @@ export class VerificationService {
 
   /**
    * Spends the token inside the change's transaction; null when it is wrong, used or expired.
-   * The delete is the check, so two concurrent changes cannot both use one token.
+   * The delete is the check, so two concurrent changes cannot both use one token. The user row is
+   * locked first, as in `request` and every password change, so they cannot deadlock.
    */
   async consumeToken(
     manager: EntityManager,
@@ -277,6 +278,11 @@ export class VerificationService {
     purpose: VerificationPurpose,
     token: string,
   ): Promise<{ newEmail: string | null } | null> {
+    await manager.findOne(User, {
+      where: { id: userId },
+      select: { id: true },
+      lock: { mode: 'pessimistic_write' },
+    });
     const result = await manager
       .createQueryBuilder()
       .delete()

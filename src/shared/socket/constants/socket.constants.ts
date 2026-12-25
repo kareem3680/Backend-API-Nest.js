@@ -3,6 +3,7 @@ import type { I18nKey } from '@nestjs/i18n';
 export const SOCKET_ROOM_PREFIXES = {
   USER: 'user_',
   ROLE: 'role_',
+  SESSION: 'session_',
 } as const;
 
 export const SOCKET_EVENTS = {

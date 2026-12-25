@@ -5,6 +5,7 @@ import { Company } from '../../entities/company.entity.js';
 import { User } from '../../entities/user.entity.js';
 import { RefreshToken } from '../../entities/refresh-token.entity.js';
 import { Notification } from '../../../notifications/entities/notification.entity.js';
+import { endSessions } from '../../auth/end-sessions.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { CompanyResponseDto } from '../dto/company-response.dto.js';
@@ -32,6 +33,8 @@ export class CompaniesRepository extends BaseRepository<Company> {
       const users = await manager.find(User, {
         where: { companyId: id },
         select: { id: true },
+        order: { id: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
       });
       if (users.length > 0) {
         await manager.delete(RefreshToken, {
@@ -43,6 +46,22 @@ export class CompaniesRepository extends BaseRepository<Company> {
       await manager.delete(Company, { id });
 
       return users.map((user) => user.id);
+    });
+  }
+
+  /** Suspends the company and ends its users' sessions; returns those users' ids. */
+  async suspend(id: string, updatedBy: string): Promise<string[]> {
+    return this.repository.manager.transaction(async (manager) => {
+      await manager.update(Company, { id }, { active: false, updatedBy });
+      const users = await manager.find(User, {
+        where: { companyId: id },
+        select: { id: true },
+      });
+      const versions = await endSessions(
+        manager,
+        users.map((user) => user.id),
+      );
+      return [...versions.keys()];
     });
   }
 
@@ -64,18 +83,6 @@ export class CompaniesRepository extends BaseRepository<Company> {
 
   async findByTaxNumber(number: string): Promise<Company | null> {
     return this.repository.findOne({ where: { taxNumber: number } });
-  }
-
-  async countCompanies(): Promise<number> {
-    return this.repository.count();
-  }
-
-  async countActive(): Promise<number> {
-    return this.repository.count({ where: { active: true } });
-  }
-
-  async countInactive(): Promise<number> {
-    return this.repository.count({ where: { active: false } });
   }
 
   async findAndPaginateCompanies(

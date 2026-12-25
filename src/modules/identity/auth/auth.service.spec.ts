@@ -9,8 +9,11 @@ import { AuthService } from './auth.service.js';
 import {
   PASSWORD_VERSION_CLAIM,
   SESSION_ERRORS,
+  SESSION_VERSION_CLAIM,
 } from './session-validation.js';
+import { DataSource } from 'typeorm';
 import { User } from '../entities/user.entity.js';
+import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { Company } from '../entities/company.entity.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
@@ -23,11 +26,11 @@ describe('AuthService tokens', () => {
     findWithCompany: ReturnType<typeof vi.fn>;
     findByEmailWithPassword: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
-    removeAllFcmTokens: ReturnType<typeof vi.fn>;
   };
   let storedHashes: Map<string, string>;
   const hasher = new PasswordHasher({ logN: 11 });
-  let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
+  let socketGateway: { disconnectSessions: ReturnType<typeof vi.fn> };
+  let manager: Record<'query' | 'delete', ReturnType<typeof vi.fn>>;
   let service: AuthService;
 
   beforeEach(() => {
@@ -37,6 +40,7 @@ describe('AuthService tokens', () => {
       companyId: 'company-a',
       company: Object.assign(new Company(), { id: 'company-a', active: true }),
       active: true,
+      sessionVersion: 0,
     });
     usersRepository = {
       findOne: vi.fn().mockImplementation(() => Promise.resolve(user)),
@@ -45,7 +49,6 @@ describe('AuthService tokens', () => {
         Promise.resolve(email === 'a@example.com' ? user : null),
       ),
       update: vi.fn().mockResolvedValue(undefined),
-      removeAllFcmTokens: vi.fn().mockResolvedValue(undefined),
     };
     storedHashes = new Map();
     Object.assign(usersRepository, {
@@ -62,7 +65,18 @@ describe('AuthService tokens', () => {
         },
       }),
     });
-    socketGateway = { disconnectUser: vi.fn() };
+    socketGateway = { disconnectSessions: vi.fn() };
+    manager = {
+      query: vi.fn((sql: string) => {
+        if (!sql.startsWith('UPDATE users')) {
+          return Promise.resolve([]);
+        }
+        user.sessionVersion += 1;
+        const row = { id: user.id, session_version: user.sessionVersion };
+        return Promise.resolve([[row], 1]);
+      }),
+      delete: vi.fn(),
+    };
     const tokenService = new TokenService(new AuthenticationStorage(), {
       accessToken: { key, ttl: '15m' },
       refreshToken: { ttl: '30d' },
@@ -73,6 +87,10 @@ describe('AuthService tokens', () => {
       tokenService,
       socketGateway as unknown as SocketGateway,
       hasher,
+      {
+        transaction: (work: (tx: typeof manager) => Promise<unknown>) =>
+          work(manager),
+      } as unknown as DataSource,
     );
   });
 
@@ -224,6 +242,7 @@ describe('AuthService tokens', () => {
       Buffer.from(accessToken.split('.')[1], 'base64url').toString(),
     ) as Record<string, unknown>;
     expect(claims[PASSWORD_VERSION_CLAIM]).toBe(verifiedAt.getTime());
+    expect(claims[SESSION_VERSION_CLAIM]).toBe(0);
     user.changedPasswordAt = changedMeanwhile.changedPasswordAt;
     await expect(service.refreshToken(refreshToken)).rejects.toThrow(
       SESSION_ERRORS.PASSWORD_CHANGED,
@@ -239,32 +258,25 @@ describe('AuthService tokens', () => {
     );
   });
 
-  it('revokes every refresh token and closes sockets on logout', async () => {
+  it('ends every session and closes its sockets on logout, and a new sign-in works', async () => {
     const phone = await service.issueTokens(user);
     const laptop = await service.issueTokens(user);
 
     await service.logout('user-1');
 
-    expect(usersRepository.removeAllFcmTokens).toHaveBeenCalledWith('user-1');
-    await expect(service.refreshToken(phone.refreshToken)).rejects.toThrow(
-      RefreshTokenError,
-    );
-    await expect(service.refreshToken(laptop.refreshToken)).rejects.toThrow(
-      RefreshTokenError,
-    );
-    expect(socketGateway.disconnectUser).toHaveBeenCalledWith('user-1');
-  });
+    expect(manager.delete).toHaveBeenCalledWith(UserFcmToken, {
+      userId: 'user-1',
+    });
+    for (const { refreshToken } of [phone, laptop]) {
+      await expect(service.refreshToken(refreshToken)).rejects.toThrow(
+        SESSION_ERRORS.ENDED,
+      );
+    }
+    expect(socketGateway.disconnectSessions).toHaveBeenCalledWith('user-1', 0);
 
-  it('ends earlier sign-ins when tokens are reissued', async () => {
-    const before = await service.issueTokens(user);
-
-    const after = await service.reissueTokens(user);
-
-    await expect(service.refreshToken(before.refreshToken)).rejects.toThrow(
-      RefreshTokenError,
-    );
+    const next = await service.issueTokens(user);
     await expect(
-      service.refreshToken(after.refreshToken),
+      service.refreshToken(next.refreshToken),
     ).resolves.toMatchObject({ refreshToken: expect.any(String) as string });
   });
 });

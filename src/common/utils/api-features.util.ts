@@ -28,6 +28,7 @@ export class ApiFeatures<T extends ObjectLiteral> {
   private static readonly NON_QUERYABLE_FIELDS = new Set([
     'password',
     'changedPasswordAt',
+    'sessionVersion',
   ]);
   private static readonly MAX_LIMIT = 100;
   private static readonly MAX_LIST_VALUES = 50;

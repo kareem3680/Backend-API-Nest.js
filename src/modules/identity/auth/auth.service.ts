@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
 import { plainToInstance } from 'class-transformer';
+import { DataSource } from 'typeorm';
 import {
   AuthenticationError,
   PasswordHasher,
@@ -13,9 +14,12 @@ import { UsersRepository } from '../users/repository/users.repository.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
 import { User } from '../entities/user.entity.js';
+import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
+import { endSessions } from './end-sessions.js';
 import {
   PASSWORD_VERSION_CLAIM,
   SESSION_ERRORS,
+  SESSION_VERSION_CLAIM,
   SIGNED_IN_AT_CLAIM,
   getTokenSessionError,
   isCompanySuspended,
@@ -37,6 +41,7 @@ export class AuthService {
     private tokenService: TokenService,
     private socketGateway: SocketGateway,
     private passwordHasher: PasswordHasher,
+    private dataSource: DataSource,
   ) {}
 
   async validateUser(email: string, password: string): Promise<User | null> {
@@ -83,12 +88,11 @@ export class AuthService {
 
     if (loginDto.fcmToken) {
       const registered = await this.usersRepository.assignFcmToken(
-        validatedUser.id,
+        validatedUser,
         loginDto.fcmToken,
-        passwordVersionOf(validatedUser),
       );
       if (!registered) {
-        this.logger.warn('Device not registered: the password changed', {
+        this.logger.warn('Device not registered: the session ended meanwhile', {
           userId: validatedUser.id,
         });
       }
@@ -137,9 +141,14 @@ export class AuthService {
   }
 
   async logout(userId: string): Promise<{ message: string }> {
-    await this.usersRepository.removeAllFcmTokens(userId);
-    await this.tokenService.revokeAll(userId);
-    this.socketGateway.disconnectUser(userId);
+    const version = await this.dataSource.transaction(async (manager) => {
+      const versions = await endSessions(manager, [userId]);
+      await manager.delete(UserFcmToken, { userId });
+      return versions.get(userId);
+    });
+    if (version !== undefined) {
+      this.socketGateway.disconnectSessions(userId, version - 1);
+    }
 
     this.logger.info('User logged out successfully', { userId });
 
@@ -161,20 +170,18 @@ export class AuthService {
     }
   }
 
-  /** `user.changedPasswordAt` must be the password version this sign-in verified. */
+  /**
+   * `user.changedPasswordAt` and `user.sessionVersion` must be the ones read with the password
+   * this sign-in verified, or written by the password change it follows.
+   */
   issueTokens(user: User): Promise<IssuedTokens> {
     return this.tokenService.issue(user.id, {
       method: 'password',
       claims: {
         [SIGNED_IN_AT_CLAIM]: Date.now(),
         [PASSWORD_VERSION_CLAIM]: passwordVersionOf(user),
+        [SESSION_VERSION_CLAIM]: user.sessionVersion,
       },
     });
-  }
-
-  /** Ends every existing sign-in of the user, then signs them in again. */
-  async reissueTokens(user: User): Promise<IssuedTokens> {
-    await this.tokenService.revokeAll(user.id);
-    return this.issueTokens(user);
   }
 }

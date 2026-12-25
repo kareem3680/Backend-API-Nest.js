@@ -6,7 +6,6 @@ import { Notification } from '../src/modules/notifications/entities/notification
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { NotificationsRepository } from '../src/modules/notifications/repository/notifications.repository.js';
 import { UsersRepository } from '../src/modules/identity/users/repository/users.repository.js';
-import { passwordVersionOf } from '../src/modules/identity/auth/session-validation.js';
 import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
 import {
   createCompany,
@@ -246,13 +245,9 @@ describe('Outbox delivery (e2e)', () => {
   it('removes only the given push tokens, for that user only', async () => {
     const users = ctx.app.get(UsersRepository);
     for (const token of ['a1', 'a2', 'a3']) {
-      expect(
-        await users.assignFcmToken(userA.id, token, passwordVersionOf(userA)),
-      ).toBe(true);
+      expect(await users.assignFcmToken(userA, token)).toBe(true);
     }
-    expect(
-      await users.assignFcmToken(userB.id, 'b1', passwordVersionOf(userB)),
-    ).toBe(true);
+    expect(await users.assignFcmToken(userB, 'b1')).toBe(true);
 
     await users.removeFcmTokens(userA.id, ['a1', 'a3', 'b1', 'missing']);
 

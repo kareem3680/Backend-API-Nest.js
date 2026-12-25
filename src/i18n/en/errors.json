@@ -18,7 +18,8 @@
     "userNotFound": "User not found",
     "deactivated": "Your account has been deactivated. Please contact support.",
     "companySuspended": "Your company has been suspended. Please contact support.",
-    "passwordChanged": "Password changed recently. Please login again."
+    "passwordChanged": "Password changed recently. Please login again.",
+    "ended": "Your session has ended. Please log in again."
   },
   "company": {
     "nameTaken": "Company with name \"{value}\" already exists",

@@ -4,6 +4,7 @@ import { User } from '../src/modules/identity/entities/user.entity.js';
 import { Company } from '../src/modules/identity/entities/company.entity.js';
 import { SESSION_ERRORS } from '../src/modules/identity/auth/session-validation.js';
 import { SOCKET_EVENTS } from '../src/shared/socket/constants/socket.constants.js';
+import { SocketGateway } from '../src/shared/socket/socket.gateway.js';
 import {
   createCompany,
   createE2eApp,
@@ -462,11 +463,26 @@ describe('Security and isolation (e2e)', () => {
 
     it('refuses messages once the user is no longer allowed in', async () => {
       const user = await createUser(ctx, 'stale', 'user', companyA.id);
-      const socket = connect((await tokensFor(ctx, user)).accessToken);
+      const { accessToken } = await tokensFor(ctx, user);
+      const handshakeCheck = vi.spyOn(
+        ctx.app.get(SocketGateway) as unknown as {
+          stillAllowed: () => Promise<boolean>;
+        },
+        'stillAllowed',
+      );
+      const socket = connect(accessToken);
       await new Promise<void>((resolve, reject) => {
         socket.on('connect', () => resolve());
         socket.on('connect_error', reject);
       });
+      // A change during the handshake closes the socket instead: this one comes after it.
+      await waitFor(() =>
+        Promise.resolve(
+          handshakeCheck.mock.settledResults[0]?.type === 'fulfilled' ||
+            undefined,
+        ),
+      );
+      handshakeCheck.mockRestore();
       await ctx.dataSource
         .getRepository(User)
         .update(user.id, { active: false });

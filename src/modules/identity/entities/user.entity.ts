@@ -49,6 +49,10 @@ export class User {
   @Column({ type: 'timestamp', nullable: true, name: 'changed_password_at' })
   changedPasswordAt!: Date | null;
 
+  // Raised whenever the account's sessions end; tokens of an earlier version are refused.
+  @Column({ type: 'int', default: 0, name: 'session_version' })
+  sessionVersion!: number;
+
   @Column({ type: 'boolean', default: true })
   active!: boolean;
 

@@ -11,6 +11,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { User } from '../entities/user.entity.js';
 import { UserFcmToken } from '../entities/user-fcm-token.entity.js';
 import { AuthService, IssuedTokens } from '../auth/auth.service.js';
+import { endSessions } from '../auth/end-sessions.js';
 import { getSessionError } from '../auth/session-validation.js';
 import { VerificationService } from '../verification/verification.service.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
@@ -96,7 +97,7 @@ export class PasswordService {
 
     const password = await this.passwordHasher.hash(newPassword);
     const changedPasswordAt = new Date();
-    await this.userRepository.manager.transaction(async (manager) => {
+    const sessionVersion = await this.changePassword(async (manager) => {
       const consumed = await this.verification.consumeToken(
         manager,
         user.id,
@@ -111,13 +112,14 @@ export class PasswordService {
         { id: user.id },
         { password, changedPasswordAt },
       );
-      await this.endPasswordSessions(manager, user.id);
+      return user.id;
     });
-    // The new tokens carry the version just written.
-    user.changedPasswordAt = changedPasswordAt;
+    // The new tokens carry the versions just written, so ending the earlier sessions, now or
+    // through a change that committed before this one, cannot end this one.
+    Object.assign(user, { changedPasswordAt, sessionVersion });
 
-    const tokens = await this.authService.reissueTokens(user);
-    this.socketGateway.disconnectUser(user.id);
+    const tokens = await this.authService.issueTokens(user);
+    this.socketGateway.disconnectSessions(user.id, sessionVersion - 1);
 
     this.logger.info('Password reset successful', { userId: user.id });
 
@@ -149,6 +151,7 @@ export class PasswordService {
         companyId: true,
         active: true,
         changedPasswordAt: true,
+        sessionVersion: true,
       },
     });
 
@@ -167,7 +170,7 @@ export class PasswordService {
     const verifiedHash = user.password;
     const password = await this.passwordHasher.hash(newPassword);
     const changedPasswordAt = new Date();
-    await this.userRepository.manager.transaction(async (manager) => {
+    const sessionVersion = await this.changePassword(async (manager) => {
       // Only replaces the password just verified: a reset or change committed since then stays,
       // and this change writes nothing, as if the current password were wrong.
       const updated = await manager.update(
@@ -178,13 +181,12 @@ export class PasswordService {
       if (updated.affected !== 1) {
         throw new UnauthorizedException(t('errors.password.currentInvalid'));
       }
-      await this.endPasswordSessions(manager, user.id);
+      return user.id;
     });
-    user.password = password;
-    user.changedPasswordAt = changedPasswordAt;
+    Object.assign(user, { password, changedPasswordAt, sessionVersion });
 
-    const tokens = await this.authService.reissueTokens(user);
-    this.socketGateway.disconnectUser(user.id);
+    const tokens = await this.authService.issueTokens(user);
+    this.socketGateway.disconnectSessions(user.id, sessionVersion - 1);
 
     this.logger.info('Password updated successfully', { userId: user.id });
 
@@ -200,14 +202,19 @@ export class PasswordService {
     };
   }
 
-  // Run in the password change's transaction: pending codes and tokens go, and so do the push
-  // devices, which would otherwise keep receiving the account's notifications.
-  private async endPasswordSessions(
-    manager: EntityManager,
-    userId: string,
-  ): Promise<void> {
-    await manager.delete(UserFcmToken, { userId });
-    await this.verification.invalidateAll(manager, userId);
+  // Everything the old password opened ends in the transaction that replaces it: sessions,
+  // pending codes and tokens, and the push devices, which would otherwise keep receiving the
+  // account's notifications. Returns the account's new session version.
+  private async changePassword(
+    write: (manager: EntityManager) => Promise<string>,
+  ): Promise<number> {
+    return this.userRepository.manager.transaction(async (manager) => {
+      const userId = await write(manager);
+      const versions = await endSessions(manager, [userId]);
+      await manager.delete(UserFcmToken, { userId });
+      await this.verification.invalidateAll(manager, userId);
+      return versions.get(userId)!;
+    });
   }
 
   // The email goes out from the outbox, so the request itself does no slow work.

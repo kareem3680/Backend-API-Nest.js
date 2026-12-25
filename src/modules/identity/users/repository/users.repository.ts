@@ -14,9 +14,13 @@ import { Company } from '../../entities/company.entity.js';
 import { BaseRepository } from '../../../../shared/database/base.repository.js';
 import { PaginatedResponseDto } from '../../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../dto/user-response.dto.js';
+import { endSessions } from '../../auth/end-sessions.js';
 import type { UserTokenInfo } from '../../../../shared/push/interfaces/push.interface.js';
 import type { UserRole } from '../../../../common/constants/index.js';
-import { passwordVersionOf } from '../../auth/session-validation.js';
+import {
+  getSessionError,
+  passwordVersionOf,
+} from '../../auth/session-validation.js';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
@@ -88,6 +92,15 @@ export class UsersRepository extends BaseRepository<User> {
     return (result?.max ?? 0) + 1;
   }
 
+  /** Closes the account, ending its sessions and push devices with it. */
+  async deactivate(userId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await endSessions(manager, [userId]);
+      await manager.update(User, { id: userId }, { active: false });
+      await manager.delete(UserFcmToken, { userId });
+    });
+  }
+
   async findWithCompany(id: string): Promise<User | null> {
     return this.repository.findOne({
       where: { id },
@@ -111,6 +124,7 @@ export class UsersRepository extends BaseRepository<User> {
         companyId: true,
         active: true,
         changedPasswordAt: true,
+        sessionVersion: true,
         jobId: true,
         company: { id: true, active: true },
       },
@@ -119,23 +133,32 @@ export class UsersRepository extends BaseRepository<User> {
   }
 
   /**
-   * Gives the device token to this user, taking it from any other account, only while the
-   * password version the sign-in verified is still current; false when it is not. The user row
-   * is share-locked: a password change in progress is waited for, and one that starts later
-   * waits until the device is stored, then removes it.
+   * Gives the device token to the user of this session, taking it from any other account, only
+   * while the session is still valid; false when it is not. The user row is share-locked: a
+   * log-out, password change or deactivation in progress is waited for, and one that starts
+   * later waits until the device is stored, then removes it.
    */
-  async assignFcmToken(
-    userId: string,
-    token: string,
-    passwordVersion: number,
-  ): Promise<boolean> {
+  async assignFcmToken(session: User, token: string): Promise<boolean> {
+    const userId = session.id;
     return this.dataSource.transaction(async (manager) => {
       const current = await manager.findOne(User, {
         where: { id: userId },
-        select: { id: true, changedPasswordAt: true },
         lock: { mode: 'pessimistic_read' },
       });
-      if (!current || passwordVersionOf(current) !== passwordVersion) {
+      if (current?.companyId) {
+        current.company = await manager.findOneBy(Company, {
+          id: current.companyId,
+        });
+      }
+      if (
+        getSessionError(
+          current,
+          undefined,
+          undefined,
+          passwordVersionOf(session),
+          session.sessionVersion,
+        )
+      ) {
         return false;
       }
       await manager
@@ -153,10 +176,6 @@ export class UsersRepository extends BaseRepository<User> {
     await this.fcmTokens.delete({ userId, token: In(tokens) });
   }
 
-  async removeAllFcmTokens(userId: string): Promise<void> {
-    await this.fcmTokens.delete({ userId });
-  }
-
   async findPushRecipients(userIds: string[]): Promise<UserTokenInfo[]> {
     if (userIds.length === 0) {
       return [];
@@ -172,18 +191,6 @@ export class UsersRepository extends BaseRepository<User> {
       tokensByUser.get(row.userId)?.push(row.token);
     }
     return [...tokensByUser].map(([id, fcmTokens]) => ({ id, fcmTokens }));
-  }
-
-  async countByCompany(companyId: string): Promise<number> {
-    return this.repository.count({ where: { companyId } });
-  }
-
-  async countByRole(companyId: string | null, role: string): Promise<number> {
-    const where: Record<string, unknown> = { role };
-    if (companyId) {
-      where.companyId = companyId;
-    }
-    return this.repository.count({ where });
   }
 
   async findAndPaginateUsers(
@@ -248,23 +255,5 @@ export class UsersRepository extends BaseRepository<User> {
       .leftJoin('user.company', 'company')
       .where('user.active = true')
       .andWhere('(user.companyId IS NULL OR company.active = true)');
-  }
-
-  async getMaxJobId(companyId: string): Promise<number> {
-    const result = await this.repository
-      .createQueryBuilder('user')
-      .select('MAX(user.jobId)', 'max')
-      .where('user.companyId = :companyId', { companyId })
-      .getRawOne<{ max: number | null }>();
-
-    return result?.max ?? 0;
-  }
-
-  async findUsersByCompanyOrdered(companyId: string): Promise<User[]> {
-    return this.repository
-      .createQueryBuilder('user')
-      .where('user.companyId = :companyId', { companyId })
-      .orderBy('user.jobId', 'ASC')
-      .getMany();
   }
 }

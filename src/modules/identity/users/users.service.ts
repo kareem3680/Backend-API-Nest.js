@@ -9,7 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere, EntityManager } from 'typeorm';
 import { Outbox } from '@nestjs/outbox';
 import { plainToInstance } from 'class-transformer';
-import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { UsersRepository } from './repository/users.repository.js';
 import { userCreatedMessage } from './consumers/welcome-email.consumer.js';
@@ -44,7 +44,6 @@ export class UsersService {
     @InjectRepository(Company)
     private companyRepository: Repository<Company>,
     private socketGateway: SocketGateway,
-    private tokenService: TokenService,
     private passwordHasher: PasswordHasher,
     private authorization: AuthorizationService,
   ) {}
@@ -211,7 +210,7 @@ export class UsersService {
     }
 
     const roleChanged = user.role !== role;
-    let updatedUser: User;
+    let updatedUser: User | null = user;
     if (leavesGlobalScope || entersGlobalScope) {
       // Global roles have no company: the company and its job id change with the role.
       updatedUser = await this.usersRepository.changeRoleAndCompany(
@@ -219,9 +218,11 @@ export class UsersService {
         role,
         leavesGlobalScope ? companyId! : null,
       );
-    } else {
-      user.role = role;
-      updatedUser = await this.usersRepository.getRepository().save(user);
+    } else if (roleChanged) {
+      updatedUser = await this.usersRepository.update(user.id, { role });
+    }
+    if (!updatedUser) {
+      throw new NotFoundException(t('errors.user.notFound'));
     }
     if (roleChanged) {
       // Sockets joined their role room at connection; reconnecting joins the new one.
@@ -244,10 +245,7 @@ export class UsersService {
   ): Promise<void> {
     const user = await this.findManageableUser(id, requester);
 
-    user.active = false;
-    await this.usersRepository.getRepository().save(user);
-    await this.tokenService.revokeAll(user.id);
-    await this.usersRepository.removeAllFcmTokens(user.id);
+    await this.usersRepository.deactivate(user.id);
     this.socketGateway.disconnectUser(user.id);
 
     this.logger.info('User deactivated', { id });
@@ -259,8 +257,7 @@ export class UsersService {
   ): Promise<void> {
     const user = await this.findManageableUser(id, requester);
 
-    user.active = true;
-    await this.usersRepository.getRepository().save(user);
+    await this.usersRepository.update(user.id, { active: true });
 
     this.logger.info('User activated', { id });
   }

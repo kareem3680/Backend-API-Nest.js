@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { UserManagementPolicy } from './policies/user-management.policy.js';
 import { Repository } from 'typeorm';
@@ -26,8 +26,7 @@ const policyBackedAuthorization = (): AuthorizationService => {
 describe('UsersService account management rules', () => {
   let stored: Map<string, User>;
   let socketGateway: { disconnectUser: ReturnType<typeof vi.fn> };
-  let tokenService: { revokeAll: ReturnType<typeof vi.fn> };
-  let removeAllFcmTokens: ReturnType<typeof vi.fn>;
+  let deactivate: ReturnType<typeof vi.fn>;
   let changeRoleAndCompany: ReturnType<typeof vi.fn>;
   let service: UsersService;
 
@@ -56,8 +55,10 @@ describe('UsersService account management rules', () => {
   beforeEach(() => {
     stored = new Map();
     socketGateway = { disconnectUser: vi.fn() };
-    tokenService = { revokeAll: vi.fn().mockResolvedValue(undefined) };
-    removeAllFcmTokens = vi.fn().mockResolvedValue(undefined);
+    deactivate = vi.fn((id: string) => {
+      stored.get(id)!.active = false;
+      return Promise.resolve();
+    });
     changeRoleAndCompany = vi.fn(
       (id: string, role: User['role'], companyId: string | null) =>
         Promise.resolve(
@@ -71,8 +72,7 @@ describe('UsersService account management rules', () => {
     const usersRepository = {
       findOne: vi.fn((id: string) => Promise.resolve(stored.get(id) ?? null)),
       findOneByCondition: vi.fn(),
-      getRepository: () => ({ save: (user: User) => Promise.resolve(user) }),
-      removeAllFcmTokens,
+      deactivate,
       changeRoleAndCompany,
     };
 
@@ -81,7 +81,6 @@ describe('UsersService account management rules', () => {
       {} as Outbox,
       {} as Repository<Company>,
       socketGateway as unknown as SocketGateway,
-      tokenService as unknown as TokenService,
       new PasswordHasher({ logN: 10 }),
       policyBackedAuthorization(),
     );
@@ -140,8 +139,7 @@ describe('UsersService account management rules', () => {
     await service.deactivateUser('u1', admin);
 
     expect(stored.get('u1')!.active).toBe(false);
-    expect(tokenService.revokeAll).toHaveBeenCalledWith('u1');
-    expect(removeAllFcmTokens).toHaveBeenCalledWith('u1');
+    expect(deactivate).toHaveBeenCalledWith('u1');
     expect(socketGateway.disconnectUser).toHaveBeenCalledWith('u1');
   });
 

@@ -4,17 +4,13 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
-import { TokenService } from '@nestjs/authentication';
 import { CompaniesRepository } from './repository/companies.repository.js';
 import { UsersRepository } from '../users/repository/users.repository.js';
 import { CreateCompanyDto } from './dto/create-company.dto.js';
 import { UpdateCompanyDto } from './dto/update-company.dto.js';
 import { CompanyResponseDto } from './dto/company-response.dto.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
-import { User } from '../entities/user.entity.js';
 import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { SocketGateway } from '../../../shared/socket/socket.gateway.js';
@@ -49,10 +45,7 @@ export class CompaniesService {
   constructor(
     private companiesRepository: CompaniesRepository,
     private usersRepository: UsersRepository,
-    @InjectRepository(User)
-    private userRepository: Repository<User>,
     private socketGateway: SocketGateway,
-    private tokenService: TokenService,
   ) {}
 
   async createCompany(
@@ -236,19 +229,10 @@ export class CompaniesService {
       throw new BadRequestException(t('errors.company.alreadyInactive'));
     }
 
-    await this.companiesRepository.update(id, {
-      active: false,
-      updatedBy: userId,
-    });
-
-    const companyUsers = await this.userRepository.find({
-      where: { companyId: id },
-      select: { id: true },
-    });
-    for (const user of companyUsers) {
-      await this.tokenService.revokeAll(user.id);
-      this.socketGateway.disconnectUser(user.id);
-    }
+    const suspendedUserIds = await this.companiesRepository.suspend(id, userId);
+    suspendedUserIds.forEach((suspendedId) =>
+      this.socketGateway.disconnectUser(suspendedId),
+    );
 
     this.logger.info('Company deactivated', { id });
   }

@@ -9,6 +9,7 @@ import { MIGRATIONS } from '../src/database/migrations/index.js';
 const BEFORE_EMAILS = MIGRATIONS.findIndex(
   (migration) => migration.name === 'NormalizeUserEmails1798128114729',
 );
+const THROUGH_EMAILS = BEFORE_EMAILS + 1;
 
 // Stored emails are lowercased and made unique on lower(email). Accounts that would collide
 // stop the migration with nothing changed. It runs on a database of its own.
@@ -94,7 +95,7 @@ describe('Email normalization migration (e2e)', () => {
       [ids.clean],
     );
     await db.destroy();
-    db = await connect(MIGRATIONS);
+    db = await connect(MIGRATIONS.slice(0, THROUGH_EMAILS));
   });
 
   afterAll(async () => {
@@ -164,6 +165,9 @@ describe('Email normalization migration (e2e)', () => {
   });
 
   it('lets an account stored in mixed case log in through the API afterwards, in any casing', async () => {
+    await db.destroy();
+    db = await connect(MIGRATIONS);
+    await db.runMigrations();
     const ctx = await createE2eApp({ DATABASE_URL: url });
     try {
       const logIn = (email: string, password = 'Passw0rd') =>

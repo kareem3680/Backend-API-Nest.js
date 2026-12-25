@@ -23,10 +23,14 @@ describe('PasswordService reset flow', () => {
     | 'invalidateAll',
     ReturnType<typeof vi.fn>
   >;
-  let manager: Record<'update' | 'save' | 'delete', ReturnType<typeof vi.fn>>;
+  let manager: Record<
+    'update' | 'save' | 'delete' | 'query',
+    ReturnType<typeof vi.fn>
+  >;
+  let disconnectSessions: ReturnType<typeof vi.fn>;
   let hasher: PasswordHasher;
   let authService: Record<
-    'reissueTokens' | 'verifyPassword',
+    'issueTokens' | 'verifyPassword',
     ReturnType<typeof vi.fn>
   >;
   let service: PasswordService;
@@ -64,6 +68,13 @@ describe('PasswordService reset flow', () => {
       ),
       save: vi.fn(),
       delete: vi.fn(),
+      query: vi.fn((sql: string, [ids]: [string[]]) =>
+        Promise.resolve(
+          sql.startsWith('UPDATE users')
+            ? [ids.map((id) => ({ id, session_version: 5 })), ids.length]
+            : [],
+        ),
+      ),
     };
     const userRepository = {
       manager: {
@@ -79,7 +90,7 @@ describe('PasswordService reset flow', () => {
       ),
     };
     authService = {
-      reissueTokens: vi
+      issueTokens: vi
         .fn()
         .mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
       verifyPassword: vi.fn().mockResolvedValue(true),
@@ -88,7 +99,9 @@ describe('PasswordService reset flow', () => {
     service = new PasswordService(
       userRepository as unknown as Repository<User>,
       verification as unknown as VerificationService,
-      { disconnectUser: vi.fn() } as unknown as SocketGateway,
+      {
+        disconnectSessions: (disconnectSessions = vi.fn()),
+      } as unknown as SocketGateway,
       authService as unknown as AuthService,
       (hasher = new PasswordHasher({ logN: 10 })),
     );
@@ -180,7 +193,9 @@ describe('PasswordService reset flow', () => {
     });
     expect(user.changedPasswordAt).toBeInstanceOf(Date);
     expect(user.password).toMatch(/^\$scrypt\$/);
-    expect(authService.reissueTokens).toHaveBeenCalledWith(user);
+    expect(user.sessionVersion).toBe(5);
+    expect(authService.issueTokens).toHaveBeenCalledWith(user);
+    expect(disconnectSessions).toHaveBeenCalledWith(user.id, 4);
   });
 
   it('refuses a reset whose token is wrong, used or expired', async () => {
@@ -252,7 +267,8 @@ describe('PasswordService reset flow', () => {
 
     expect(manager.delete).not.toHaveBeenCalled();
     expect(verification.invalidateAll).not.toHaveBeenCalled();
-    expect(authService.reissueTokens).not.toHaveBeenCalled();
+    expect(manager.query).not.toHaveBeenCalled();
+    expect(authService.issueTokens).not.toHaveBeenCalled();
   });
 
   describe.each([

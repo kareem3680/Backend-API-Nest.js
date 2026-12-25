@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordHasher } from '@nestjs/authentication';
 import { Repository } from 'typeorm';
 import { User } from '../../modules/identity/entities/user.entity.js';
-import { RefreshToken } from '../../modules/identity/entities/refresh-token.entity.js';
+import { endSessions } from '../../modules/identity/auth/end-sessions.js';
 import { superAdminSeedConfig } from '../../config/seed.config.js';
 import { violatedUniqueProperty } from '../../common/utils/unique-violation.util.js';
 
@@ -65,11 +65,11 @@ export class SuperAdminSeeder {
     return { status: 'created', userId: superAdmin.id };
   }
 
-  // Sign-ins from before the deactivation are revoked: only a new log-in works afterwards.
+  // Sessions from before the deactivation end: only a new log-in works afterwards.
   private async reactivate(userId: string): Promise<SeedResult> {
     await this.users.manager.transaction(async (manager) => {
       await manager.update(User, { id: userId }, { active: true });
-      await manager.update(RefreshToken, { userId }, { revoked: true });
+      await endSessions(manager, [userId]);
     });
     return { status: 'reactivated', userId };
   }

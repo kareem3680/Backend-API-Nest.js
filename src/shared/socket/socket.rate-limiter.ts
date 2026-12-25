@@ -63,21 +63,6 @@ export class SocketRateLimiter {
     this.socketRequests.delete(key);
   }
 
-  clearUser(userId: string): void {
-    const keysToDelete: string[] = [];
-    for (const key of this.socketRequests.keys()) {
-      if (key.startsWith(`${userId}:`)) {
-        keysToDelete.push(key);
-      }
-    }
-    keysToDelete.forEach((key) => this.socketRequests.delete(key));
-    if (keysToDelete.length > 0) {
-      this.logger.debug(
-        `Cleared ${keysToDelete.length} rate limit entries for user ${userId}`,
-      );
-    }
-  }
-
   private cleanup(): void {
     const now = Date.now();
     let cleaned = 0;
@@ -98,12 +83,6 @@ export class SocketRateLimiter {
     if (cleaned > 0) {
       this.logger.debug(`Rate limiter cleaned ${cleaned} old entries`);
     }
-  }
-
-  getStats(): { totalTrackedSockets: number } {
-    return {
-      totalTrackedSockets: this.socketRequests.size,
-    };
   }
 
   destroy(): void {

@@ -5,7 +5,6 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
-  ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
@@ -14,7 +13,11 @@ import { WsAuthenticator } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { SocketRateLimiter } from './socket.rate-limiter.js';
 import { SocketExceptionFilter } from './socket-exception.filter.js';
-import { getUserRoom, getRoleRoom } from './helpers/socket.room-helper.js';
+import {
+  getUserRoom,
+  getRoleRoom,
+  getSessionRoom,
+} from './helpers/socket.room-helper.js';
 import { I18nService } from '@nestjs/i18n';
 import {
   emitSocketError,
@@ -128,7 +131,7 @@ export class SocketGateway
     });
 
     const userRoom = getUserRoom(user.id);
-    await client.join(userRoom);
+    await client.join([userRoom, getSessionRoom(user.id, user.sessionVersion)]);
     this.logger.debug(`User ${user.id} joined room: ${userRoom}`);
 
     if (user.role && user.companyId) {
@@ -206,65 +209,24 @@ export class SocketGateway
     };
   }
 
-  @SubscribeMessage(SOCKET_EVENTS.NOTIFICATION_READ)
-  handleNotificationRead(@ConnectedSocket() client: AuthenticatedSocket): void {
-    const user = client.user;
-    if (!user) {
-      emitSocketError(this.i18n, client, 'AUTH_FAILED');
-    }
-  }
-
   emitToUser(userId: string, event: string, payload: unknown): void {
     const room = getUserRoom(userId);
     this.server.to(room).emit(event, payload);
   }
 
   disconnectUser(userId: string): void {
-    const room = getUserRoom(userId);
+    this.disconnectRoom(getUserRoom(userId));
+  }
+
+  /** Closes the sockets of one session version only: a newer sign-in keeps its own. */
+  disconnectSessions(userId: string, sessionVersion: number): void {
+    this.disconnectRoom(getSessionRoom(userId, sessionVersion));
+  }
+
+  private disconnectRoom(room: string): void {
     // Local sockets directly: other instances are reached through Redis, which may be down.
     this.server?.local.in(room).disconnectSockets(true);
     this.server?.in(room).disconnectSockets(true);
-  }
-
-  emitToUsers(userIds: string[], event: string, payload: unknown): void {
-    userIds.forEach((userId) => {
-      const room = getUserRoom(userId);
-      this.server.to(room).emit(event, payload);
-    });
-  }
-
-  emitToRole(
-    role: string,
-    companyId: string,
-    event: string,
-    payload: unknown,
-  ): void {
-    const room = getRoleRoom(role, companyId);
-    this.server.to(room).emit(event, payload);
-  }
-
-  emitToRoles(
-    roles: string[],
-    companyId: string,
-    event: string,
-    payload: unknown,
-  ): void {
-    roles.forEach((role) => {
-      const room = getRoleRoom(role, companyId);
-      this.server.to(room).emit(event, payload);
-    });
-  }
-
-  emitToAll(event: string, payload: unknown): void {
-    this.server.emit(event, payload);
-  }
-
-  getRateLimiterStats(): { totalTrackedSockets: number } {
-    return this.rateLimiter.getStats();
-  }
-
-  clearUserRateLimit(userId: string): void {
-    this.rateLimiter.clearUser(userId);
   }
 
   destroy(): void {
