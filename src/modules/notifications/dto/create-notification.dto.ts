@@ -7,6 +7,7 @@ import {
   IsUUID,
   IsIn,
 } from 'class-validator';
+import { IsOptionalNotNull } from '../../../common/utils/optional-not-null.util.js';
 import { USER_ROLES, type UserRole } from '../../../common/constants/index.js';
 import {
   NOTIFICATION_IMPORTANCE,
@@ -28,11 +29,11 @@ export class CreateNotificationDto {
   @IsString()
   refId?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   module?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @IsIn(NOTIFICATION_IMPORTANCE)
   importance?: NotificationImportance;

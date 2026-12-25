@@ -21,6 +21,8 @@ export const SOCKET_ERRORS = {
   AUTH_REQUIRED: { statusCode: 401, key: 'errors.socket.authRequired' },
   AUTH_FAILED: { statusCode: 401, key: 'errors.socket.authFailed' },
   FORBIDDEN: { statusCode: 403, key: 'errors.socket.forbidden' },
+  BAD_REQUEST: { statusCode: 400, key: 'errors.socket.badRequest' },
+  NOT_FOUND: { statusCode: 404, key: 'errors.socket.notFound' },
   RATE_LIMIT_EXCEEDED: {
     statusCode: 429,
     key: 'errors.socket.rateLimitExceeded',

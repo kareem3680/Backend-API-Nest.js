@@ -1,4 +1,10 @@
-import { ArgumentsHost, Catch, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  Catch,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import { BaseWsExceptionFilter, WsException } from '@nestjs/websockets';
 import { I18nService, type I18nKey } from '@nestjs/i18n';
 import type { Socket } from 'socket.io';
@@ -38,16 +44,12 @@ export class SocketExceptionFilter extends BaseWsExceptionFilter {
   }
 }
 
-// Refusals from @nestjs/authentication and @nestjs/authorization carry their status code;
-// a session reason (deactivated, suspended...) keeps its own text under AUTH_FAILED.
+// Refusals from @nestjs/authentication and @nestjs/authorization carry their status code, and so
+// do the HTTP exceptions of services and pipes shared with the routes; a session reason (deactivated, suspended...) keeps its own text under AUTH_FAILED.
 const errorOf = (
   exception: unknown,
 ): { code: SocketErrorCode; key?: I18nKey } => {
-  const error = exception instanceof WsException ? exception.getError() : null;
-  const { statusCode, message } =
-    error && typeof error === 'object'
-      ? (error as { statusCode?: unknown; message?: unknown })
-      : {};
+  const { statusCode, message } = detailsOf(exception);
   switch (statusCode) {
     case HttpStatus.UNAUTHORIZED:
       return {
@@ -57,9 +59,23 @@ const errorOf = (
       };
     case HttpStatus.FORBIDDEN:
       return { code: 'FORBIDDEN' };
+    case HttpStatus.BAD_REQUEST:
+      return { code: 'BAD_REQUEST' };
+    case HttpStatus.NOT_FOUND:
+      return { code: 'NOT_FOUND' };
     case HttpStatus.TOO_MANY_REQUESTS:
       return { code: 'RATE_LIMIT_EXCEEDED' };
     default:
       return { code: 'INTERNAL_ERROR' };
   }
+};
+
+const detailsOf = (
+  exception: unknown,
+): { statusCode?: unknown; message?: unknown } => {
+  if (exception instanceof HttpException) {
+    return { statusCode: exception.getStatus(), message: exception.message };
+  }
+  const error = exception instanceof WsException ? exception.getError() : null;
+  return error && typeof error === 'object' ? error : {};
 };

@@ -18,20 +18,12 @@ import { companyContextOf } from '../../common/utils/company-context.util.js';
 import { NotificationQueryDto } from './dto/notification-query.dto.js';
 import { PaginatedResponseDto } from '../../common/dto/paginated-response.dto.js';
 import type { Request } from '../../common/interfaces/request.interface.js';
-import { NotificationRecipient } from './interfaces/notification-recipient.interface.js';
+import { toRecipient } from './interfaces/notification-recipient.interface.js';
 
 @Controller('notifications')
 @Can(NotificationPolicy, 'read')
 export class NotificationsController {
   constructor(private notificationsService: NotificationsService) {}
-
-  private toRecipient(req: Request): NotificationRecipient {
-    return {
-      userId: req.user!.id,
-      role: req.user!.role,
-      companyId: companyContextOf(req.user!),
-    };
-  }
 
   @Post()
   @Can(NotificationPolicy, 'send')
@@ -67,7 +59,7 @@ export class NotificationsController {
   ): Promise<PaginatedResponseDto<NotificationResponseDto>> {
     const allQuery = { ...paginationDto, ...query };
     return this.notificationsService.getUserNotifications(
-      this.toRecipient(req),
+      toRecipient(req.user!),
       paginationDto,
       allQuery,
     );
@@ -76,7 +68,7 @@ export class NotificationsController {
   @Get('unread/count')
   async getUnreadCount(@Req() req: Request): Promise<{ count: number }> {
     const count = await this.notificationsService.getUnreadCount(
-      this.toRecipient(req),
+      toRecipient(req.user!),
     );
     return { count };
   }
@@ -86,11 +78,11 @@ export class NotificationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
   ): Promise<NotificationResponseDto> {
-    return this.notificationsService.markAsRead(id, this.toRecipient(req));
+    return this.notificationsService.markAsRead(id, toRecipient(req.user!));
   }
 
   @Patch('mark-all')
   async markAllAsRead(@Req() req: Request): Promise<{ modifiedCount: number }> {
-    return this.notificationsService.markAllAsRead(this.toRecipient(req));
+    return this.notificationsService.markAllAsRead(toRecipient(req.user!));
   }
 }

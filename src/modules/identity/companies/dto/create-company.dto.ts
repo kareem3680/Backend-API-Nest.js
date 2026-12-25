@@ -6,6 +6,7 @@ import {
   MaxLength,
   IsIn,
 } from 'class-validator';
+import { IsOptionalNotNull } from '../../../../common/utils/optional-not-null.util.js';
 import * as constants from '../../../../common/constants/index.js';
 
 export class CreateCompanyDto {
@@ -71,7 +72,7 @@ export class CreateCompanyDto {
   @MaxLength(100)
   city!: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsIn(constants.COMPANY_LEGAL_STATES)
   legalState?: constants.CompanyLegalState;
 }

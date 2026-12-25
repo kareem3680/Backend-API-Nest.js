@@ -2,8 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { CacheService } from '../../../shared/cache/cache.service.js';
 import { LoggerService } from '../../../common/utils/logger.util.js';
-import { PaginatedResponseDto } from '../../../common/dto/paginated-response.dto.js';
-import { NotificationResponseDto } from '../dto/notification-response.dto.js';
 import { NotificationRecipient } from '../interfaces/notification-recipient.interface.js';
 
 // Must outlive every entry cached under a version, so an expired version never resurrects stale entries.
@@ -45,96 +43,31 @@ export class NotificationCache {
     ].join(':');
   }
 
-  private async buildUserNotificationsKey(
+  /**
+   * The key names the versions current now. Build it before reading the database and store the
+   * result under it: data read before an invalidation then stays under the old version.
+   */
+  async userNotificationsKey(
     recipient: NotificationRecipient,
     query: Record<string, unknown>,
   ): Promise<string> {
-    const sortedQuery = Object.keys(query)
-      .sort()
-      .reduce(
-        (obj, key) => {
-          obj[key] = query[key];
-          return obj;
-        },
-        {} as Record<string, unknown>,
-      );
-
+    const sortedQuery = Object.fromEntries(
+      Object.entries(query).sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
     return `notifications:user:${await this.buildScope(recipient)}:${JSON.stringify(sortedQuery)}`;
   }
 
-  private async buildUnreadCountKey(
-    recipient: NotificationRecipient,
-  ): Promise<string> {
+  /** As `userNotificationsKey`. */
+  async unreadCountKey(recipient: NotificationRecipient): Promise<string> {
     return `notifications:unread:${await this.buildScope(recipient)}`;
   }
 
-  async getUserNotifications(
-    recipient: NotificationRecipient,
-    query: Record<string, unknown>,
-  ): Promise<PaginatedResponseDto<NotificationResponseDto> | null> {
-    const cacheKey = await this.buildUserNotificationsKey(recipient, query);
-    const cached =
-      await this.cacheService.get<
-        PaginatedResponseDto<NotificationResponseDto>
-      >(cacheKey);
-
-    if (cached) {
-      this.logger.debug('Cache HIT for user notifications', {
-        userId: recipient.userId,
-      });
-      return cached;
-    }
-
-    this.logger.debug('Cache MISS for user notifications', {
-      userId: recipient.userId,
-    });
-    return null;
+  get<T>(key: string): Promise<T | null> {
+    return this.cacheService.get<T>(key);
   }
 
-  async setUserNotifications(
-    recipient: NotificationRecipient,
-    query: Record<string, unknown>,
-    value: PaginatedResponseDto<NotificationResponseDto>,
-    ttl: number = 300,
-  ): Promise<void> {
-    const cacheKey = await this.buildUserNotificationsKey(recipient, query);
-    await this.cacheService.set(cacheKey, value, ttl);
-    this.logger.debug('Cache SET for user notifications', {
-      userId: recipient.userId,
-      ttl,
-    });
-  }
-
-  async getUnreadCount(
-    recipient: NotificationRecipient,
-  ): Promise<number | null> {
-    const cacheKey = await this.buildUnreadCountKey(recipient);
-    const cached = await this.cacheService.get<number>(cacheKey);
-
-    if (cached !== null) {
-      this.logger.debug('Cache HIT for unread count', {
-        userId: recipient.userId,
-      });
-      return cached;
-    }
-
-    this.logger.debug('Cache MISS for unread count', {
-      userId: recipient.userId,
-    });
-    return null;
-  }
-
-  async setUnreadCount(
-    recipient: NotificationRecipient,
-    count: number,
-    ttl: number = 60,
-  ): Promise<void> {
-    const cacheKey = await this.buildUnreadCountKey(recipient);
-    await this.cacheService.set(cacheKey, count, ttl);
-    this.logger.debug('Cache SET for unread count', {
-      userId: recipient.userId,
-      ttl,
-    });
+  async set(key: string, value: unknown, ttl: number): Promise<void> {
+    await this.cacheService.set(key, value, ttl);
   }
 
   async invalidateUsers(userIds: string[]): Promise<void> {

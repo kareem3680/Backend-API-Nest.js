@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NotificationsController } from './notifications.controller.js';
 import { NotificationsService } from './notifications.service.js';
+import { NotificationsGateway } from './gateways/notifications.gateway.js';
 import { NotificationsRepository } from './repository/notifications.repository.js';
 import { NotificationCache } from './cache/notification.cache.js';
 import { Notification } from './entities/notification.entity.js';
@@ -31,6 +32,7 @@ import { NotificationRetentionJob } from './jobs/notification-retention.job.js';
   controllers: [NotificationsController],
   providers: [
     NotificationsService,
+    NotificationsGateway,
     NotificationsRepository,
     NotificationCache,
     UsersRepository,

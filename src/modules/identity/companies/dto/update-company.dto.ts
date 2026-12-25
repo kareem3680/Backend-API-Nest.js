@@ -6,22 +6,23 @@ import {
   MaxLength,
   IsIn,
 } from 'class-validator';
+import { IsOptionalNotNull } from '../../../../common/utils/optional-not-null.util.js';
 import * as constants from '../../../../common/constants/index.js';
 
 export class UpdateCompanyDto {
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   name?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   nameAr?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
@@ -31,31 +32,31 @@ export class UpdateCompanyDto {
   @IsString()
   companyImage?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEmail()
   email?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   phone?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   whatsapp?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(5)
   @MaxLength(50)
   commercialRegisterNumber?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   country?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(3)
   @MaxLength(100)
@@ -69,25 +70,25 @@ export class UpdateCompanyDto {
   @IsString()
   legalData?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(5)
   @MaxLength(50)
   taxNumber?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(200)
   legalEntityName?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   city?: string;
 
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsIn(constants.COMPANY_LEGAL_STATES)
   legalState?: constants.CompanyLegalState;
 }

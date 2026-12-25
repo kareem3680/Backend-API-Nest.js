@@ -100,10 +100,14 @@ export class NotificationsService {
 
     const combinedQuery = { ...plainPagination, ...query };
 
-    const cached = await this.notificationCache.getUserNotifications(
+    const cacheKey = await this.notificationCache.userNotificationsKey(
       recipient,
       combinedQuery,
     );
+    const cached =
+      await this.notificationCache.get<
+        PaginatedResponseDto<NotificationResponseDto>
+      >(cacheKey);
     if (cached) {
       return cached;
     }
@@ -113,12 +117,7 @@ export class NotificationsService {
       recipient,
     );
 
-    await this.notificationCache.setUserNotifications(
-      recipient,
-      combinedQuery,
-      result,
-      300,
-    );
+    await this.notificationCache.set(cacheKey, result, 300);
 
     this.logger.info('Fetched user notifications', {
       userId: recipient.userId,
@@ -128,14 +127,15 @@ export class NotificationsService {
   }
 
   async getUnreadCount(recipient: NotificationRecipient): Promise<number> {
-    const cached = await this.notificationCache.getUnreadCount(recipient);
+    const cacheKey = await this.notificationCache.unreadCountKey(recipient);
+    const cached = await this.notificationCache.get<number>(cacheKey);
     if (cached !== null) {
       return cached;
     }
 
     const count = await this.notificationsRepository.countUnread(recipient);
 
-    await this.notificationCache.setUnreadCount(recipient, count, 60);
+    await this.notificationCache.set(cacheKey, count, 60);
 
     return count;
   }

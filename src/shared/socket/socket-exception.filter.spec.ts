@@ -1,6 +1,10 @@
 import { join } from 'path';
 import { Test } from '@nestjs/testing';
-import { ArgumentsHost } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { I18nModule, I18nService, JsonI18nLoader } from '@nestjs/i18n';
 import { WsException } from '@nestjs/websockets';
 import { SESSION_ERRORS } from '../../modules/identity/auth/session-validation.js';
@@ -41,6 +45,19 @@ describe('SocketExceptionFilter', () => {
     filter.catch(exception, host);
     return client.emit.mock.calls[0] as [string, Record<string, unknown>];
   };
+
+  it.each([
+    [new BadRequestException('internal detail'), 'BAD_REQUEST', 400],
+    [new NotFoundException('internal detail'), 'NOT_FOUND', 404],
+  ])(
+    'answers %s of a shared service with its own code',
+    (error, code, statusCode) => {
+      const [, payload] = send(error);
+
+      expect(payload).toMatchObject({ code, statusCode });
+      expect(JSON.stringify(payload)).not.toContain('internal detail');
+    },
+  );
 
   it('answers an authentication refusal with AUTH_FAILED in English', () => {
     const [event, payload] = send(
